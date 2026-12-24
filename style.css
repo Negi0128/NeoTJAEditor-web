@@ -1,0 +1,43 @@
+:root{--bg:#0d1117;--panel:#222a3b;--line:#2e3a50;--fg:#d7def0;--dim:#8490ab;--acc:#4f9cf9;--don:#ff5f5a;--ka:#5cc4fb;--cream:#fff6e4;
+  --sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px);--sb:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none}
+html,body{height:100%;overflow:hidden;overscroll-behavior:none;background:var(--bg);position:fixed;inset:0;width:100%}
+#app{position:fixed;inset:0;color:var(--fg);font:600 14px/1 "Hiragino Sans","Yu Gothic UI",Meiryo,system-ui,sans-serif;user-select:none;-webkit-user-select:none;touch-action:none}
+[hidden]{display:none!important}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;touch-action:none;display:grid;place-items:center}
+button:disabled{opacity:.3}
+svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+#top{position:absolute;left:calc(var(--x0) + 12px);right:calc(100% - var(--x1) + 4px);top:0;height:var(--topH);display:flex;align-items:center;gap:12px;pointer-events:none}
+#top i{flex:1}#top button{pointer-events:auto;width:48px;height:100%}
+#time{color:var(--dim);font-weight:400;font-size:13px;font-variant-numeric:tabular-nums}
+#play{position:absolute;left:var(--x0);width:var(--playW);top:var(--laneY);height:var(--laneH)}
+#play svg{box-sizing:content-box;width:26px;height:26px;padding:12px;border-radius:50%;background:var(--acc);fill:#fff;stroke:none}
+#play:active svg{filter:brightness(1.2)}
+#keys{position:absolute;left:calc(var(--padL) + 4px);right:calc(100% - var(--x1) + 10px);top:var(--keyY);height:var(--keyH);display:flex;align-items:center;gap:8px}
+#keys button{transition:none}
+.step,#sub button,.chip{background:var(--panel);border:1px solid var(--line);border-radius:14px}
+.step{flex:0 1 84px;height:100%}.step svg{width:34px;height:34px}
+#sub{flex:0 1 156px;height:100%;display:grid;grid:1fr 1fr/1fr 1fr;gap:6px;margin:0 auto}
+#sub button{font-size:16px;border-radius:12px}
+#roll{color:#f6c945}#balloon{color:#ff9a4d}
+.pad{flex:none;height:100%;aspect-ratio:1;border-radius:50%;border:4px solid var(--cream);font-size:20px;font-weight:800}
+#ka{background:var(--ka);color:#08324a}#don{background:var(--don);color:#fff;margin-left:8px}
+#keys button:active,.chip:active,#pop button:active{filter:brightness(1.35)}
+.on{background:#2b3f66!important;border-color:var(--acc)!important}
+#rail{position:absolute;left:var(--x1);width:var(--railW);top:0;bottom:var(--sb);display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;padding:10px 0}
+#rail button{width:56px;height:44px}#rail svg{width:28px;height:28px}
+.chip{font-size:14px;border-radius:12px!important}#grid{color:#f2cf5b}
+#pop{position:absolute;right:calc(100% - var(--x1) + 6px);bottom:calc(var(--sb) + 10px);background:#161b27;border:1px solid var(--line);border-radius:14px;padding:8px;display:grid;grid-template-columns:repeat(4,62px);gap:6px;box-shadow:0 8px 30px #000a}
+#pop button{height:46px;border-radius:10px;background:var(--panel);font-size:15px}
+#sheet{position:absolute;inset:0;background:#0009;display:grid;place-items:center}
+#card{width:min(420px,70%);max-height:90%;overflow:auto;touch-action:pan-y;background:#161b27;border:1px solid var(--line);border-radius:18px;padding:16px;display:grid;gap:10px}
+#card h2{font-size:15px;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#card .b{min-height:48px;border-radius:12px;background:var(--panel);position:relative;display:grid;place-items:center;text-align:center;overflow:hidden}
+#card .b input[type=file]{position:absolute;inset:0;opacity:0;font-size:40px;width:100%;height:100%}
+#card input[type=number]{height:48px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--fg);font:600 22px system-ui;padding:0 14px;width:100%;user-select:text;-webkit-user-select:text}
+#card .pri{background:var(--acc);color:#fff}
+#toast{position:absolute;left:50%;top:10px;transform:translateX(-50%);background:#2b3a58;padding:11px 18px;border-radius:12px;opacity:0;transition:opacity .2s;pointer-events:none;font-size:13px;max-width:80%;line-height:1.4}
+#toast.on{opacity:1}
+#turn{display:none;position:absolute;inset:0;background:var(--bg);place-items:center;font-size:18px}
+@media (orientation:portrait) and (max-width:600px){#turn{display:grid}}

@@ -131,7 +131,7 @@ export function compile(doc, until = 0) {
       if (name === "BRANCHEND") { active = true; return; }
       if (name === "N" || name === "E" || name === "M") { active = name === "N"; return; }
       if (!active) return;
-      if (CMDS.has(name)) cmds.push({ name, value: c[2].trim(), w: w + i / N * len, mi, i, N, k });
+      if (CMDS.has(name)) cmds.push({ name, value: c[2].trim(), w: w + i / N * len, sec, mi, i, N, k });
       if (name === "MEASURE") {
         const [a, b] = c[2].split("/").map(Number);
         if (a > 0 && b > 0) { if (i === 0) len = a / b; else next = a / b; }
@@ -151,11 +151,11 @@ export function compile(doc, until = 0) {
       const ch = m.notes[i];
       if (ch === undefined || ch === "0") continue;
       go(i);
-      const pos = { mi, i, N, w: w + i / N * len, sec };
+      const pos = { mi, i, N, w: w + i / N * len, sec, bpm, scroll };
       if (ch === "8") { if (open) { open.end = pos; open = null; } continue; }
       const type = TYPE[ch];
       if (!type || (open && isLong(type))) continue;
-      const n = { ...pos, type, bpm, scroll, end: null };
+      const n = { ...pos, type, end: null };
       if (type === "b") { n.count = counts[balloon] || 5; n.bi = balloon++; }
       if (isLong(type)) open = n;
       notes.push(n);
@@ -180,7 +180,7 @@ export function compile(doc, until = 0) {
   if (gogo) gogos.push({ ...gogo, w1: w, s1: sec });
   if (hide != null) hides.push({ w0: hide, w1: w });
   return { bars, notes, cmds, gogos, hides, pad, bpm0: parseFloat(h.BPM) || 120, written, endW: end, branched, balloons: counts,
-    offset: parseFloat(h.OFFSET) || 0, title: h.TITLE || "", wave: h.WAVE || "" };
+    offset: parseFloat(h.OFFSET) || 0, title: h.TITLE || "", subtitle: (h.SUBTITLE || "").replace(/^(--|\+\+)/, "").trim(), level: h.LEVEL || "", course: COURSE[(h.COURSE || "ONI").toUpperCase()] || h.COURSE, wave: h.WAVE || "" };
 }
 
 const last = (a, v, key) => { let lo = 0, hi = a.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (a[m][key] <= v) lo = m; else hi = m - 1; } return lo; };
@@ -406,4 +406,28 @@ export function setHead(doc, key, value) {
   });
   if (hit >= 0) pre[hit] = `${key}:${value}`; else pre.splice(own ? key === "LEVEL" && course >= 0 ? course + 1 : pre.length - 1 : 0, 0, `${key}:${value}`);
   return { ...doc, pre };
+}
+
+/* ---- 音符の下の字(ド・ドン・カ・カッ・コ)。Neo の se_text.py と同じ決まり ---- */
+export function captions(notes) {
+  const N = notes.length, out = [], E = 1e-6, B = 4 / 192, INF = Infinity;
+  let chain = [], alt = true, step = 0, from = 0;
+  const gap = (o, td, cap) => o ? Math.min(cap, Math.abs(o.scroll)) * o.bpm / 60 * td : INF;
+  for (let i = 0; i < N; i++) {
+    const p = notes[i - 1], n = notes[i], x = notes[i + 1], y = notes[i + 2];
+    const tp = p ? n.sec - p.sec : INF, tx = x ? x.sec - n.sec : INF, ty = y ? y.sec - x.sec : INF, vx = gap(x, tx, 1);
+    const sparse = tx >= tp + E, dense = ty <= tx - E, tight = gap(p, tp, INF) <= 1 / 4 - B || vx <= 1 / 3 - B;
+    const wide = !tight && (sparse || dense || vx >= 1 / 2 + B);
+    if (alt) {
+      if (n.type === "d" && !chain.length) { step = tx; from = n.sec; chain.push(i); }
+      else if (n.type === "d" && Math.abs(tp - step) < E && Math.abs(from - n.sec) < .5 + E) chain.push(i);
+      else { alt = false; chain = []; }
+    }
+    if (sparse || dense) {
+      if (sparse && alt && !tight && chain.length % 2 && Math.abs(from - n.sec) < .5 + E) chain.forEach((k, j) => { if (j % 2) out[k] = "コ"; });
+      chain = []; alt = dense;
+    }
+    out[i] = n.type === "d" ? wide ? "ドン" : "ド" : n.type === "k" ? wide ? "カッ" : "カ" : n.type === "D" ? "ドン" : n.type === "K" ? "カッ" : n.type === "b" ? "ふうせん" : "れんだ";
+  }
+  return out;
 }

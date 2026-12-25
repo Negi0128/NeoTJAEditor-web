@@ -27,7 +27,7 @@ let undo = [], redo = [], L = {};
 const PPW = 544;                     // 1小節の幅。刻みを変えても変えない
 
 /* ---- 位置 ---- */
-const ppw = () => PPW * zoom;
+const ppw = () => mode === "play" ? 960 * L.ps : PPW * zoom;
 const slots = bi => Math.max(1, Math.round(c.bars[bi].len * grid));
 const wOf = p => c.bars[p.bi].w + p.a / p.b * c.bars[p.bi].len;
 const at = w => { const bi = T.barAtW(c, Math.max(0, w)), b = c.bars[bi]; return { bi, p: Math.max(0, w - b.w) / b.len }; };
@@ -122,7 +122,7 @@ function tapCmd(x, y) {
   if (old) commit(T.eraseCmd(doc, old)); else addCmd(p, pen);
 }
 function setMode(m) {
-  if (m === mode) return; mode = m; closeAsk(); $("pal").hidden = m !== "note"; $("cmds").hidden = m !== "cmd";
+  if (m === mode) return; mode = m; closeAsk(); $("pal").hidden = m !== "note"; $("cmds").hidden = m !== "cmd"; $("app").classList.toggle("play", m === "play");
   document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.m === m)); wake();
 }
 
@@ -141,7 +141,7 @@ const from = (q, s) => { let i = 0; while (i < q.length && q[i][0] < s - 1e-6) i
 function play(s = secW(aim ?? view)) {
   A.wake();
   if (A.track.bytes && !A.track.buf) return toast("音源を読み込んでいます");
-  const run = A.start(s - c.offset, rate), q = hits(); aim = null;
+  const run = A.start(s - c.offset, rate), q = c.hits || (c.hits = hits()); aim = null;
   playing = { at: s, run, q, i: from(q, s), pos: s,
     end: Math.max(c.bars[c.written] ? c.bars[c.written].sec : 0, A.track.buf ? A.track.buf.duration + c.offset : 0) + .5 };
   $("playIcon").setAttribute("d", "M7 5h4v14H7zM13 5h4v14h-4z"); wake();
@@ -183,6 +183,9 @@ function fit() {
   L = { W, H, r, pl, pr, topH, ruler, laneY, laneH: gogoY - laneY, gogoY, gogoH, songY, songH, keyY, keyH };
   let y = laneY; const u = (songY - 5 - laneY) / ROWS.reduce((a, b) => a + b[1], 0);
   L.rows = ROWS.map(([label, h, kind]) => { const z = { label, kind, y, h: h * u }; y += z.h; return z; }); L.lab = pl + 60;
+  // プレビュー: Neo のレーン(947×130、下の段 29)をそのまま縮める。左は太鼓の分だけ
+  const px0 = pl + 118, ps = (W - px0 - 4) / 947, ph = 130 * ps, pf = 29 * ps;
+  Object.assign(L, { px0, ps, ph, pf, py: Math.round(topH + (songY - topH - ph - pf) / 2) });
   $("app").classList.toggle("small", W - pl - pr < 740);
   L.nx = Math.round(pl + (W - pl - pr) * .38); L.nr = Math.min(23, L.laneH * .16);
   for (const [k, v] of Object.entries({ pl, pr, topH, keyY, keyH })) $("app").style.setProperty("--" + k, v + "px");
@@ -212,6 +215,7 @@ function draw() {
   const X = w => nx + (w - view) * z, wl = view - (nx + 40) / z, wr = view + (W - nx + 40) / z;
   g.setTransform(L.r, 0, 0, L.r, 0, 0); box(0, 0, W, H, C.bg); box(0, topH, W, ruler, C.bg2);
   if (mode === "cmd") return drawCmd(X, z, wl, wr);
+  if (mode === "play") return drawPlay();
   box(0, laneY, W, laneH, C.lane); box(0, gogoY, W, gogoH, "#11141b");
   drawWave(X, my, laneH, z);
   for (const q of c.gogos) {
@@ -262,6 +266,51 @@ function drawNotes(X, wl, wr, my, nr, grip) {
     const x = X(n.end.w), h = nr * .82; g.beginPath(); g.roundRect(x - 7, my - h, 14, h * 2, 7); g.fillStyle = "#fff"; g.fill();
     box(x - 2.5, my - h * .5, 1.5, h, "#888"); box(x + 1.5, my - h * .5, 1.5, h, "#888");
   }
+}
+// プレビュー: Neo と同じ流れ方(1拍 240、速さは BPM×SCROLL)。叩いた音符は消える
+function drawPlay() {
+  const { W, topH, ruler, px0, ps, ph, pf, py, pl } = L, s = playing ? playing.pos : secW(view), x0 = px0 + 4, jx = x0 + 81 * ps, my = py + ph / 2, fy = py + ph + pf / 2, r = 35.5 * ps;
+  if (!c.caps) { c.caps = T.captions(c.notes); c.hits = c.hits || hits(); c.combo = c.notes.filter(n => !n.end).map(n => n.sec).sort((a, b) => a - b); }
+  const live = playing ? 1e-9 : -1e-6, past = t => t <= s + live - 1e-9, at = (n, t = n.sec) => jx + (t - s) * n.bpm * 4 * n.scroll * ps;
+  box(0, topH, W, ruler, C.bg); box(x0, py, W, ph, "#2c2a2c"); box(x0, py + ph, W, pf, "#8c8c8e");
+  if (c.gogos.some(q => s >= q.s0 - 1e-6 && s < q.s1 - 1e-6)) box(x0, py, W, ph, "#ff3c1e30");
+  g.save(); g.beginPath(); g.rect(x0, py, W - x0, ph + pf); g.clip();
+  for (const [q, w, col] of [[53 * ps - 1.5, 2.4, "#656263"], [34 * ps, 2.6, "#888586"]]) { g.beginPath(); g.arc(jx, my, q, 0, 7); g.lineWidth = w; g.strokeStyle = col; g.stroke(); }
+  g.beginPath(); g.arc(jx, my, 26 * ps, 0, 7); g.fillStyle = "#555252"; g.fill();
+  for (let i = 0; i < c.written; i++) { const b = c.bars[i]; if (!b.show) continue; const x = at(b); if (x > x0 - 2 && x < W + 2) box(x - 1, py, 2, ph, "#ccc"); }
+  const cap = (t, x) => { g.font = `800 ${Math.max(9, 17.5 * ps)}px ${FONT}`; g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round"; g.lineWidth = 3; g.strokeStyle = "#000"; g.strokeText(t, x, fy); g.fillStyle = "#fff"; g.fillText(t, x, fy); };
+  const size = n => big(n.type, 1) > 1 ? 53 * ps / 1.4 : r;
+  for (let i = c.notes.length - 1; i >= 0; i--) {
+    const n = c.notes[i];
+    if (!n.end) { if (past(n.sec)) continue; const x = at(n); if (x < x0 - 60 || x > W + 60) continue; dot(g, x, my, size(n), n.type); cap(c.caps[i], x); continue; }
+    if (past(n.end.sec)) continue;
+    if (n.type === "b") {                    // 風船は判定枠で止まり、残りの数が減って割れる
+      const k = past(n.sec) ? Math.floor((s - n.sec) * 45 + 1e-6) + 1 : 0; if (k >= n.count) continue;
+      const x = k ? jx : at(n); if (x < x0 - 60 || x > W + 60) continue;
+      long(g, x, x + 1.7 * r, my, r, "b", n.count - k); cap(c.caps[i], x); continue;
+    }
+    const x = at(n), e = n.end.bpm ? at(n.end) : at(n, n.end.sec); if (Math.max(x, e) < x0 - 60 || Math.min(x, e) > W + 60) continue;
+    long(g, x, e, my, size(n), n.type); cap(c.caps[i], x);
+  }
+  g.restore();
+  // 太鼓。叩いた所が光る(大は左右とも)。右手から交互
+  box(0, py - 3, W, 3, "#000"); box(0, py + ph + pf, W, 3, "#000"); box(0, py, px0, ph + pf, "#1c1e24"); box(px0, py, 4, ph + pf, "#000");
+  const cx = pl + 60, cy = py + (ph + pf) / 2, q = Math.min(54, (ph + pf) / 2 - 6), lit = {}, H = c.hits;
+  if (playing) { let lo = 0, hi = H.length; while (lo < hi) { const m = (lo + hi) >> 1; if (H[m][0] <= s) lo = m + 1; else hi = m; }
+    for (let i = lo - 1; i >= 0 && s - H[i][0] < .12; i--) { const [t, k] = H[i], f = k.toLowerCase(), a = 1 - (s - t) / .12; for (const side of k === f ? [i % 2] : [0, 1]) lit[f + side] = Math.max(lit[f + side] || 0, a); } }
+  const half = (R, side, col, a = 1) => { g.globalAlpha = a; g.beginPath(); g.arc(cx, cy, R, side ? Math.PI / 2 : -Math.PI / 2, side ? Math.PI * 1.5 : Math.PI / 2); g.fillStyle = col; g.fill(); g.globalAlpha = 1; };
+  for (const e of [0, 1]) { half(q, e, "#4a4e58"); if (lit["k" + e]) half(q, e, C.k, lit["k" + e]); half(q * .76, e, "#1c1e24"); half(q * .71, e, "#d9d4c8"); if (lit["d" + e]) half(q * .71, e, C.d, lit["d" + e]); }
+  box(cx - 1.5, cy - q, 3, 2 * q, "#1c1e24");
+  // レーンの上に曲名とコース、下に歌詞。入りきらない長さは縮める
+  const line = (t, x, y, size, col, al, max) => { if (!t) return 0; g.font = `700 ${size}px ${FONT}`; const w = g.measureText(t).width, k = Math.min(1, max / w); text(t, x, y, size * k, col, al, 700); return w * k; };
+  const gap = py - 3 - topH, R = W - L.pr - 4, room = W - pl - L.pr, ty = topH + gap * (c.subtitle ? .34 : .5);
+  line(c.course + (c.level ? ` ★${c.level}` : ""), pl + 4, topH + gap * .5, 17, "#fff", "left", room * .26);
+  line(c.title, R, ty, 19, "#fff", "right", room * .68); line(c.subtitle, R, topH + gap * .76, 12.5, C.dim, "right", room * .68);
+  const ly = c.lyrics || (c.lyrics = c.cmds.filter(x => x.name === "LYRIC")); let now = null; for (const x of ly) if (x.sec <= s + 1e-6) now = x;
+  if (now) line(now.value, W / 2, (py + ph + pf + 3 + L.songY) / 2, 23, "#fff", "center", room);
+  let lo = 0, hi = c.combo.length; while (lo < hi) { const m = (lo + hi) >> 1; if (past(c.combo[m])) lo = m + 1; else hi = m; }
+  if (lo) { g.font = `800 ${q * (lo > 999 ? .5 : .63)}px ${FONT}`; g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round"; g.lineWidth = q * .14; g.strokeStyle = "#14161b"; g.strokeText(lo, cx, cy + 1); g.fillStyle = "#fff"; g.fillText(lo, cx, cy + 1); }
+  drawEnd();
 }
 // 命令編集: 段ごとに札と帯
 function drawCmd(X, z, wl, wr) {
@@ -329,7 +378,10 @@ function tick(t) {
   const dt = Math.min(.05, Math.max(0, (t - lastT) / 1000)); lastT = t;
   let busy = false;
   if (playing) {
-    const p = playing; p.pos = Math.max(p.at, p.run.now() + c.offset); busy = true; pump();
+    const p = playing; busy = true; pump();
+    // 音の時計は飛び飛びに進むので、画面の時計でつないで少しずつ合わせる
+    const now = Math.max(p.at, p.run.now() + c.offset), next = p.t ? p.pos + (t - p.t) / 1000 * rate : now;
+    p.pos = now <= p.at ? p.at : Math.abs(now - next) > .05 ? now : Math.max(p.pos, next + (now - next) * .08); p.t = t;
     const q = T.posAt(c, p.pos); view = p.pos < 0 ? p.pos * c.bars[0].bpm / 240 : c.bars[q.bi].w + q.p * c.bars[q.bi].len;
     if (p.pos > p.end) stop();
   } else if (aim != null) {
@@ -378,7 +430,7 @@ function orient() {
   turn = H > W && (matchMedia("(pointer:coarse)").matches || W < 600);
   document.documentElement.classList.toggle("turn", turn);
   s.width = turn ? H + "px" : ""; s.height = turn ? W + "px" : ""; s.transform = turn ? `translateX(${W}px) rotate(90deg)` : "";
-  fit();
+  for (const id of ["ask", "sheet"]) upright($(id), $(id).dataset.up); fit();
 }
 const live2 = () => !$("ask").hidden && $("ask").dataset.stay === "1";   // 直しながら譜面を動かせる窓
 const fingers = new Map(); let drag = null, pinch = null;
@@ -396,7 +448,7 @@ cv.addEventListener("pointerdown", e => {
     const [a, b] = [...fingers.values()]; letGo(); drag = null; pinch = { d: Math.abs(a.x - b.x) || 1, z: zoom }; aim = null; return;
   }
   if (fingers.size > 1 || y < L.topH) return;
-  const live = !!playing, song = y >= L.songY - 4, lane = y >= L.laneY && y < (mode === "cmd" ? L.songY - 4 : L.gogoY), edit = lane && mode === "note" && !asking;
+  const live = !!playing, song = y >= L.songY - 4, lane = y >= L.laneY && y < (mode === "cmd" ? L.songY - 4 : L.gogoY) && mode !== "play", edit = lane && mode === "note" && !asking;
   if (live) stop();
   const w = view + (x - L.nx) / ppw(), tail = edit && !live && tailAt(x), bal = edit && !live && !tail && inBalloon(w);
   if (tail && blocked(tail.type)) return;
@@ -407,7 +459,7 @@ cv.addEventListener("pointerdown", e => {
 function letGo() { if (drag && drag.hold) { clearTimeout(drag.hold); drag.hold = 0; } ring = null; }
 cv.addEventListener("pointermove", e => {
   if (!fingers.has(e.pointerId)) return; const q = pt(e); fingers.set(e.pointerId, q);
-  if (pinch) { const [a, b] = [...fingers.values()]; if (b) { zoom = Math.max(.35, Math.min(8, pinch.z * Math.abs(a.x - b.x) / pinch.d)); wake(); } return; }
+  if (pinch) { const [a, b] = [...fingers.values()]; if (b && mode !== "play") { zoom = Math.max(.35, Math.min(8, pinch.z * Math.abs(a.x - b.x) / pinch.d)); wake(); } return; }
   const d = drag; if (!d || e.pointerId !== d.id || d.held) return;
   if (d.kind === "song") return songTo(q.x);
   if (!d.moved && Math.hypot(q.x - d.x, q.y - d.y) < 7) return;
@@ -430,7 +482,7 @@ const lift = e => {
   if (d.kind === "tail" && d.moved) { const now = doc; doc = d.base; if (now !== doc) commit(now); return; }
   if (d.moved) return go(view + (e.timeStamp - d.t < 60 && Math.abs(d.v) > .4 ? d.v * .22 : 0));   // 弾いたら少し先まで
   if (d.live || e.type !== "pointerup") return;
-  if (d.lane) { if (!d.asking) mode === "cmd" ? tapCmd(d.x, d.y) : tapAt(d.x); } else if (d.y < L.laneY) { const w = view + (d.x - L.nx) / ppw(); if (w >= 0) { aim = c.bars[T.barAtW(c, w)].w; wake(); } }
+  if (d.lane) { if (!d.asking) mode === "cmd" ? tapCmd(d.x, d.y) : tapAt(d.x); } else if (d.y < L.laneY && mode !== "play") { const w = view + (d.x - L.nx) / ppw(); if (w >= 0) { aim = c.bars[T.barAtW(c, w)].w; wake(); } }
 };
 cv.addEventListener("pointerup", lift); cv.addEventListener("pointercancel", lift);
 for (const n of ["gesturestart", "contextmenu", "dblclick"]) document.addEventListener(n, e => e.preventDefault());
@@ -448,30 +500,51 @@ function pop(side, list, now, f) {
 const setGrid = v => { grid = v; $("grid").textContent = "1/" + v; wake(); };
 $("grid").onclick = () => pop("up", GRIDS.map(v => [v, "1/" + v]), grid, setGrid);
 $("rate").onclick = () => pop("down", RATES.map(v => [v, "×" + v.toFixed(2).replace(/0$/, "")]), rate, setRate);
-let onCancel = null;
-function closeAsk() { const f = onCancel; onCancel = null; $("ask").hidden = true; const i = $("ask").querySelector("input:focus"); if (i) i.blur(); if (f) f(); }
-// 値の窓。o: { label, step: ±で動く幅, sign: 符号の札, text: 文字, meter: 分子/分母, fix: 値を整える(だめなら null), live: 直すたびに呼ぶ, cancel }
+let onCancel = null, onKey = null;
+// 縦のまま持っているとき、iPhone のキーボードは縦に出る。文字を打つ窓はそれに合わせて縦に出す
+function upright(el, on) { el.dataset.up = on ? "1" : ""; const v = !!(on && turn); el.classList.toggle("up", v); const to = v ? document.body : $("app"); if (el.parentNode !== to) to.append(el); }
+function closeAsk() {
+  const f = onCancel; onCancel = onKey = null; $("ask").hidden = true; $("pad").hidden = true; $("keys").classList.remove("num");
+  const i = $("ask").querySelector("input:focus"); if (i) i.blur(); if (f) f();
+}
+// 値の窓。数字は下の段に出す自前のキーで打ち、文字だけ iPhone のキーボードを使う
+// o: { label, step: ±で動く幅, sign: 符号の札, text: 文字, meter: 分子/分母, fix: 値を整える(だめなら null), live: 直すたびに呼ぶ, cancel }
 function ask(v, f, o = {}) {
-  closeAsk(); const el = $("ask"); el.dataset.stay = o.live ? "1" : "0";
-  const inp = (x, w) => `<input type="text" inputmode="${o.text ? "text" : o.step && o.step % 1 || o.fix ? "decimal" : "numeric"}" style="width:${w}px" value="${esc(String(x))}" autocomplete="off">`;
-  const [a, b] = o.meter ? String(v).split("/") : [];
+  closeAsk(); const el = $("ask"); el.dataset.stay = o.live ? "1" : "0"; upright(el, o.text);
+  const vals = o.meter ? String(v).split("/") : [String(v)]; let cur = 0, fresh = true;
+  const cell = k => `<button class="val" data-v="${k}"></button>`;
   el.innerHTML = (o.label ? `<b>${o.label}</b>` : "") + (o.sign ? "<button data-s>±</button>" : "") + (o.step ? "<button data-d=\"-1\">−</button>" : "") +
-    (o.meter ? inp(a, 64) + "<b>/</b>" + inp(b, 64) : inp(v, o.text ? 250 : 104)) + (o.step ? "<button data-d=\"1\">＋</button>" : "") + `<button data-x>やめる</button><button class="pri">OK</button>`;
+    (o.text ? `<input type="text" value="${esc(vals[0])}" autocomplete="off">` : vals.map((_, k) => cell(k)).join("<b>/</b>")) + (o.step ? "<button data-d=\"1\">＋</button>" : "") + `<button data-x>やめる</button><button class="pri">OK</button>`;
   el.hidden = false; onCancel = o.cancel || null;
-  const is = [...el.querySelectorAll("input")], raw = () => is.map(i => i.value.normalize(o.text ? "NFC" : "NFKC")).join("/");
+  const box = el.querySelector("input"), cells = [...el.querySelectorAll(".val")], raw = () => box ? box.value.normalize("NFC") : vals.join("/");
+  const show = () => cells.forEach((b, k) => { b.textContent = vals[k]; b.classList.toggle("on", k === cur); b.classList.toggle("fresh", k === cur && fresh); });
   const fix = o.fix || (s => { const n = parseInt(s, 10); return n >= 1 && n <= 9999 ? n : null; });
-  const get = () => fix(raw()), bad = () => { is.forEach(i => { i.classList.add("bad"); setTimeout(() => i.classList.remove("bad"), 600); }); };
-  const live = () => { const x = get(); if (o.live && x != null) o.live(x); };
-  const ok = () => { const x = get(); if (x == null) return bad(); onCancel = null; closeAsk(); if (o.live || String(x) !== String(v) || o.always) f(x); };
-  el.querySelectorAll("[data-d]").forEach(b => { b.onclick = () => { const x = get(); if (x == null) return bad(); const n = fix(num(+x + b.dataset.d * o.step)); if (n != null) { is[0].value = n; live(); } }; });
-  if (o.sign) el.querySelector("[data-s]").onclick = () => { const s = is[0].value.trim(); is[0].value = s[0] === "-" ? s.slice(1) : "-" + s; live(); };
+  const get = () => fix(raw()), bad = () => { const l = box ? [box] : cells; l.forEach(i => i.classList.add("bad")); setTimeout(() => l.forEach(i => i.classList.remove("bad")), 600); };
+  const live = () => { show(); const x = get(); if (o.live && x != null) o.live(x); };
+  const ok = () => { if (!o.live && !o.always && raw() === String(v)) return closeAsk(); const x = get(); if (x == null) return bad(); onCancel = null; closeAsk(); if (o.live || String(x) !== String(v) || o.always) f(x); };
+  el.querySelectorAll("[data-d]").forEach(b => { b.onclick = () => { const x = get(); if (x == null) return bad(); const n = fix(num(+x + b.dataset.d * o.step)); if (n != null) { vals[0] = String(n); fresh = true; live(); } }; });
+  if (o.sign) el.querySelector("[data-s]").onclick = () => { vals[0] = vals[0][0] === "-" ? vals[0].slice(1) : "-" + vals[0]; live(); };
   el.querySelector("[data-x]").onclick = closeAsk; el.querySelector(".pri").onclick = ok;
-  is.forEach(i => { i.oninput = live; i.onfocus = () => { if (!o.text) i.select(); }; i.onkeydown = e => { e.stopPropagation(); if (e.key === "Enter" && !e.isComposing) ok(); }; });
-  if (o.text) is[0].focus();
+  if (box) { box.onkeydown = e => { e.stopPropagation(); if (e.key === "Enter" && !e.isComposing) ok(); }; return box.focus(); }
+  cells.forEach((b, k) => { b.onclick = () => { cur = k; fresh = true; show(); }; });
+  const dec = !o.meter && !!o.fix; $("pad").querySelector("[data-n='.']").disabled = !dec;
+  onKey = k => {
+    let x = vals[cur];
+    if (k === "ok") return ok(); if (k === "x") return closeAsk();
+    if (k === "back") x = x.slice(0, -1); else if (k === "." && (!dec || !fresh && x.includes("."))) return;
+    else { const neg = fresh && o.sign && x[0] === "-" ? "-" : ""; if (fresh) x = neg; if (x.length > 11) return; x = k === "." && (x === "" || x === "-") ? x + "0." : x === "0" && k !== "." ? k : x + k; }
+    vals[cur] = x; fresh = false; live();
+  };
+  $("pad").hidden = false; $("keys").classList.add("num"); show();
+}
+for (const n of ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", ".", "back"]) {
+  const b = document.createElement("button"); b.className = "tile"; b.dataset.n = n;
+  if (n === "back") b.innerHTML = '<svg viewBox="0 0 24 24"><path d="M9 5h11v14H9l-6-7zM12 9l5 6M17 9l-5 6"/></svg>'; else b.textContent = n;
+  b.addEventListener("pointerdown", e => { e.preventDefault(); if (!b.disabled && onKey) onKey(n); }); $("pad").append(b);
 }
 const real = (s, ok = () => true) => { const t = String(s).trim(); return /^[-+]?(\d+\.?\d*|\.\d+)$/.test(t) && ok(+t) ? num(t) : null; };
 const KIND = {
-  SCROLL: { sign: true, step: .1, fix: s => real(s) }, BPMCHANGE: { step: 1, fix: s => real(s, x => x > 0) },
+  SCROLL: { step: .1, fix: s => real(s, x => x >= 0) }, BPMCHANGE: { step: 1, fix: s => real(s, x => x > 0) },
   MEASURE: { meter: true, fix: s => T.meter(s) && s.replace(/\s/g, "") }, LYRIC: { text: true, always: true, fix: s => s.replace(/[\r\n]/g, " ").split("//")[0].trim() } };
 const askValue = (name, v, f) => ask(v, f, KIND[name]);
 // ☰ から曲ぜんたいの BPM・拍子・OFFSET。直すたびに譜面へ映し、やめたら戻す
@@ -489,7 +562,7 @@ function open(text, k = 0) {
   closeAsk(); if (playing) stop(); course = k; undo = []; redo = []; doc = d; c = T.compile(doc, 40); view = 0; aim = null; val.BPMCHANGE = num(c.bpm0); buttons(); keep(); wake(); return true;
 }
 const esc = s => s.replace(/[&<>"]/g, x => `&#${x.charCodeAt(0)};`);
-function sheet(html) { $("card").innerHTML = html; $("sheet").hidden = false; }
+function sheet(html, up) { upright($("sheet"), up); $("card").innerHTML = html; $("sheet").hidden = false; }
 $("sheet").addEventListener("click", e => { if (e.target === $("sheet")) $("sheet").hidden = true; });
 $("menu").onclick = () => {
   if (playing) stop();
@@ -509,7 +582,7 @@ $("menu").onclick = () => {
     sheet(`<label class="f"><span>TITLE</span><input id="iT" value="${esc(h.TITLE || "")}"></label><label class="f"><span>SUBTITLE</span><input id="iS" value="${esc(h.SUBTITLE || "")}"></label>
       <label class="f"><span>COURSE</span><select id="iC">${cs.map(([v, n]) => `<option value="${v}"${n === now ? " selected" : ""}>${n}</option>`).join("")}</select></label>
       <label class="f"><span>LEVEL</span><input id="iL" inputmode="numeric" value="${esc(h.LEVEL || "")}"></label>
-      <div class="two"><button class="b" id="no">やめる</button><button class="b pri" id="yes">OK</button></div>`);
+      <div class="two"><button class="b" id="no">やめる</button><button class="b pri" id="yes">OK</button></div>`, true);
     $("no").onclick = shut(() => { });
     $("yes").onclick = shut(() => { let d = doc; const one = s => s.replace(/[\r\n]/g, " ").trim();
       for (const [k, v, was] of [["COURSE", $("iC").value, cs.find(x => x[1] === now)?.[0]], ["LEVEL", one($("iL").value.normalize("NFKC")), h.LEVEL || ""], ["SUBTITLE", one($("iS").value), h.SUBTITLE || ""], ["TITLE", one($("iT").value), h.TITLE || ""]]) if (v !== was) d = T.setHead(d, k, v);
@@ -531,6 +604,7 @@ async function files(list) {
 
 /* PC で試すとき用 */
 addEventListener("keydown", e => {
+  if (onKey) { const k = { Backspace: "back", Enter: "ok", Escape: "x" }[e.key] || (/^[\d.]$/.test(e.key) ? e.key : ""); if (k) { e.preventDefault(); return onKey(k); } }
   if (!$("sheet").hidden || !$("ask").hidden && e.target.closest("#ask") || e.ctrlKey && !/^[zy]$/i.test(e.key)) return;
   const f = { arrowleft: () => go(Math.max(0, (aim ?? view) - 1 / grid)), arrowright: () => go((aim ?? view) + 1 / grid), " ": () => playing ? stop() : play(),
     z: () => e.ctrlKey && back(undo, redo), y: () => e.ctrlKey && back(redo, undo) }[e.key.toLowerCase()];

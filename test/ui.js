@@ -9,19 +9,21 @@ export const X = w => neo.s.L.nx + (w - neo.s.view) * neo.s.ppw, my = () => neo.
 export const tap = async (w, y = my()) => { const x = X(w); ev("pointerdown", cv, x, y); ev("pointerup", cv, x, y); await wait(30); };
 export const drag = async (a, b, y = my()) => { const x = X(a), z = X(b); ev("pointerdown", cv, x, y); for (let i = 1; i <= 10; i++) { ev("pointermove", cv, x + (z - x) * i / 10, y); await wait(12); } ev("pointerup", cv, z, y); await wait(30); };
 const press = el => el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true }));
+export const tab = m => press(document.querySelector(`#tabs [data-m=${m}]`));
 export const br = t => press(document.querySelector(`[data-t=${t}]`)), btn = id => press($(id));
+const key = s => [...s].forEach(k => press(document.querySelector(`#pad [data-n="${k === "<" ? "back" : k}"]`)));
 export const body = () => neo.text().split("#START\n")[1].split("#END")[0].replace(/\n/g, "");
 export const bal = () => neo.text().match(/BALLOON:.*/)?.[0];
 
 export async function notes() {
-  const o = {}; await wait(300);
+  const o = {}; tab("note"); await wait(300);
   neo.open("TITLE:t\nBPM:120\nOFFSET:0\nCOURSE:Oni\nLEVEL:1\nBALLOON:\n#START\n0000000000000000,\n0,\n0,\n#END\n"); await wait(300);
   br("d"); await tap(0); br("K"); await tap(.125); o.place = body(); await tap(.125); o.erase = body(); br("k"); await tap(0); o.replace = body();
   br("r"); await tap(.25); o.roll = body(); await drag(.5, .75); o.tail = body(); await drag(.75, 1.25); o.tailNextBar = body();
   btn("undo"); o.undo = body(); btn("redo"); o.redo = body();
   br("b"); await tap(1.5); o.balloon = [body(), bal()]; br("d"); await tap(1.4375); o.before = body();
   ev("pointerdown", cv, X(1.5), my()); await wait(520); ev("pointerup", cv, X(1.5), my()); o.ask = !$("ask").hidden;
-  $("ask").querySelector("input").value = "１２"; $("ask").querySelector("[data-d='1']").click(); $("ask").querySelector(".pri").click(); await wait(30); o.count = bal();
+  key("12"); $("ask").querySelector("[data-d='1']").click(); $("ask").querySelector(".pri").click(); await wait(30); o.count = bal();
   br("d"); await tap(2.125); br("r"); await tap(2); o.shortRoll = body(); br("d"); await tap(2.3125); br("R"); await tap(2.25); o.refused = body();
   await tap(.25); o.bigger = body(); br("del"); await tap(.4); o.delRoll = body();
   const b = body(); await drag(.6, .2); await wait(600); o.scroll = [body() === b, neo.s.view];
@@ -44,17 +46,17 @@ export async function sound() {
   return o;
 }
 const pen = n => $("cmds").querySelector(`[data-c=${n}]`).click(), rowY = k => { const r = neo.s.L.rows.find(z => z.kind === k); return r.y + r.h / 2; };
-const say = async (...v) => { const i = $("ask").querySelectorAll("input"); v.forEach((x, k) => { i[k].value = x; i[k].dispatchEvent(new Event("input", { bubbles: true })); }); $("ask").querySelector(".pri").click(); await wait(30); };
+const say = async (...v) => { const i = $("ask").querySelector("input"); if (i) i.value = v[0]; else v.forEach((x, k) => { $("ask").querySelectorAll(".val")[k].click(); key(x); }); $("ask").querySelector(".pri").click(); await wait(30); };
 const full = () => neo.text().split("#START\n")[1].split("#END")[0].trim().replace(/\n/g, " ");
 export async function cmds() {
   const o = {}; await wait(200);
   neo.open("TITLE:t\nBPM:120\nOFFSET:0\nCOURSE:Oni\nLEVEL:1\n#START\n1000200010002000,\n1000100010001000,\n0,\n#END\n"); await wait(200);
-  document.querySelector("#tabs [data-m=cmd]").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true })); await wait(60);
+  tab("cmd"); await wait(60);
   const mid = neo.s.L.rows[2].y + 10;
   pen("GOGOSTART"); pen("SCROLL"); await wait(20); o.noAsk = $("ask").hidden; pen("SCROLL"); await say("1.5"); await tap(.25, mid); o.scroll = full();
   const chip = async n => { neo.draw(); const q = neo.s.chips.find(z => z.cmd.name === n); ev("pointerdown", cv, q.x + 8, q.y + q.h / 2); ev("pointerup", cv, q.x + 8, q.y + q.h / 2); await wait(30); };
-  await chip("SCROLL"); $("ask").querySelector("[data-s]").click(); $("ask").querySelector(".pri").click(); await wait(30); o.minus = full();
-  await chip("SCROLL"); $("ask").querySelector("input").value = "abc"; $("ask").querySelector(".pri").click(); o.bad = !$("ask").hidden; $("ask").querySelector("[data-x]").click();
+  await chip("SCROLL"); o.noSign = !$("ask").querySelector("[data-s]"); await say("0.75"); o.minus = full();
+  await chip("SCROLL"); key("<<<<"); $("ask").querySelector(".pri").click(); o.bad = !$("ask").hidden; $("ask").querySelector("[data-x]").click();
   pen("GOGOSTART"); await tap(.5, mid); pen("GOGOEND"); await tap(1.5, mid); o.gogo = [full(), neo.s.c.gogos.map(z => [z.w0, z.w1])];
   pen("LYRIC"); await tap(0, mid); await say("きみの声が"); await tap(1, mid); await say(""); o.lyric = full();
   pen("del"); await tap(1, rowY("GOGO")); o.delBand = full(); await chip("LYRIC"); await chip("SCROLL"); o.del = full();
@@ -69,5 +71,17 @@ export async function cmds() {
 }
 export async function show() {
   neo.open("TITLE:サンプル\nBPM:170\nCOURSE:Oni\nLEVEL:9\n#START\n#LYRIC きみの声が\n1011\n#SCROLL 1.25\n2010\n#GOGOSTART\n10202010,\n#MEASURE 3/4\n#BPMCHANGE 185\n#BARLINEOFF\n3000\n#SCROLL 2\n#LYRIC\n50000008,\n#BARLINEON\n#MEASURE 4/4\n1011201010222010,\n#GOGOEND\n#END\n");
-  document.querySelector("#tabs [data-m=cmd]").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true })); pen("SCROLL"); await wait(200); return 1;
+  tab("cmd"); pen("SCROLL"); await wait(200); return 1;
 }
+const PLAY = "TITLE:サンプル\nSUBTITLE:--サブタイトル\nBPM:170\nCOURSE:Oni\nLEVEL:9\nBALLOON:8\n#START\n1011201010202010,\n#GOGOSTART\n#LYRIC きみの声が 聞こえた\n1010201000300000,\n#SCROLL 1.5\n5000000800002000,\n#GOGOEND\n7000000000080000,\n#SCROLL 1\n#LYRIC\n1000200010002000,\n0,\n#END\n";
+// プレビュー: 絵の位置を Neo の式で確かめ、編集されないことも見る
+export async function preview() {
+  const o = {}; neo.open(PLAY); tab("play"); await wait(100); const L = neo.s.L, b = body();
+  o.ratio = [(L.W - L.px0 - 4) / L.ph, 947 / 130]; o.beat = neo.s.ppw / 4 / L.ps;
+  btn("play"); await wait(150); const p = []; for (let i = 0; i < 90; i++) { await new Promise(r => requestAnimationFrame(r)); p.push([performance.now(), neo.s.playing.pos]); }
+  const v = p.slice(1).map((q, i) => (q[1] - p[i][1]) / (q[0] - p[i][0]) * 1000); o.flow = [Math.min(...v), Math.max(...v), (p[89][1] - p[0][1]) / (p[89][0] - p[0][0]) * 1000].map(x => +x.toFixed(3));
+  const y = L.py + L.ph / 2; ev("pointerdown", cv, 500, y); ev("pointerup", cv, 500, y); await wait(400); o.stopped = !neo.s.playing;
+  ev("pointerdown", cv, 500, y); ev("pointerup", cv, 500, y); await wait(60); o.same = body() === b;
+  const t = performance.now(); for (let i = 0; i < 100; i++) neo.draw(); o.drawMs = (performance.now() - t) / 100; return o;
+}
+export async function see(w) { neo.open(PLAY); tab("play"); const L = neo.s.L; for (const [t, x] of [["pointerdown", w], ["pointerup", w]]) ev(t, cv, L.pl + (L.W - L.pl - L.pr) * x / 6, L.songY + 5); await wait(500); return [neo.s.view, neo.s.c.cmds.filter(x => x.name === "LYRIC").map(x => +x.sec.toFixed(4))]; }

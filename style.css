@@ -2,6 +2,9 @@
   --sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px);--sb:env(safe-area-inset-bottom,0px)}
 *{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none}
 html,body{height:100%;overflow:hidden;overscroll-behavior:none;background:var(--bg);position:fixed;inset:0;width:100%}
+/* 縦に持っていても横の画面のまま出す(向きのロック中でもそのまま使える) */
+.turn{--sl:env(safe-area-inset-top,0px);--sr:env(safe-area-inset-bottom,0px);--sb:env(safe-area-inset-left,0px)}
+.turn #app{inset:auto;left:0;top:0;transform-origin:0 0}
 #app{position:fixed;inset:0;color:var(--fg);font:600 14px/1 "Hiragino Sans","Yu Gothic UI",Meiryo,system-ui,sans-serif;user-select:none;-webkit-user-select:none;touch-action:none}
 [hidden]{display:none!important}
 canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
@@ -23,6 +26,7 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.2;stroke
 #roll{color:#f6c945}#balloon{color:#ff9a4d}
 .pad{flex:none;height:100%;aspect-ratio:1;border-radius:50%;border:4px solid var(--cream);font-size:20px;font-weight:800}
 #ka{background:var(--ka);color:#08324a}#don{background:var(--don);color:#fff;margin-left:8px}
+.tap .pad:not(.sel){opacity:.42}.tap .pad.sel{box-shadow:0 0 0 3px var(--bg),0 0 0 6px var(--acc)}
 #keys button:active,.chip:active,#pop button:active{filter:brightness(1.35)}
 .on{background:#2b3f66!important;border-color:var(--acc)!important}
 #rail{position:absolute;left:var(--x1);width:var(--railW);top:0;bottom:var(--sb);display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;padding:10px 0}
@@ -39,5 +43,3 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.2;stroke
 #card .pri{background:var(--acc);color:#fff}
 #toast{position:absolute;left:50%;top:10px;transform:translateX(-50%);background:#2b3a58;padding:11px 18px;border-radius:12px;opacity:0;transition:opacity .2s;pointer-events:none;font-size:13px;max-width:80%;line-height:1.4}
 #toast.on{opacity:1}
-#turn{display:none;position:absolute;inset:0;background:var(--bg);place-items:center;font-size:18px}
-@media (orientation:portrait) and (max-width:600px){#turn{display:grid}}

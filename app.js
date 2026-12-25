@@ -15,6 +15,7 @@ const SAMPLE = "TITLE:サンプル\nBPM:170\nWAVE:\nOFFSET:0\n\nCOURSE:Oni\nLEVE
 let doc, c;                          // 譜面と、そこから出した時刻
 let cur = { bi: 0, a: 0, b: 16 };    // 今の位置(小節 bi の a/b)
 let grid = 16, rate = 1, big = false, pending = null, playing = null, step = false;
+let tap = true, brush = "d";         // レーンを押した所へ brush を置く
 let undo = [], redo = [];
 let L = {}, view = 0, vx = 0, zoom = 1, ppw = 544, off = null;
 
@@ -54,7 +55,7 @@ function hitKey(k) {
   let d = n ? T.erase(doc, c, n) : doc;
   if (!n || (!T.isLong(n.type) && n.type !== type)) d = T.place(d, n ? T.compile(d, cur.bi + 40) : c, cur, type);
   commit(d);
-  if (step) move(1);
+  if (step && !tap) move(1);
 }
 function hitErase() {
   if (playing) stop();
@@ -78,6 +79,16 @@ function hitLong(kind) {
   const count = Math.max(1, Math.round((w - wOf(from)) * grid));
   commit(T.placeLong(doc, c, from, cur, from.type, count));
 }
+
+// レーンの x を押したとき。画面は動かさない(続けて隣を押せるように)
+function tapAt(x) {
+  const w = view + (x - vx) / ppw;
+  let n = null, d = 12 / ppw;            // 音符の上を押したら、刻みより音符を優先する
+  for (const z of c.notes) { if (z.w > w + d) break; if (Math.abs(z.w - w) < d) { d = Math.abs(z.w - w); n = z; } }
+  cur = n ? { bi: T.barAtW(c, n.w), a: n.i, b: n.N } : snapW(w); off = view;
+  if (brush === "del") hitErase(); else if (brush === "r" || brush === "b") hitLong(brush); else hitKey(brush);
+}
+function key(k, f) { if (!tap) return f(); if (brush !== k) pending = null; brush = k; A.wake(); buttons(); wake(); }
 
 /* ---- 再生 ---- */
 function hits(from) {
@@ -191,8 +202,9 @@ function drawEdit(X, wl, wr, my) {
   for (let bi = T.barAtW(c, Math.max(0, wl)); bi < c.bars.length && c.bars[bi].w < wr; bi++) {
     const b = c.bars[bi], n = slots(bi);
     if (b.len * ppw > 3 || b.show) { g.globalAlpha = b.show ? 1 : .3; box(X(b.w) - .75, laneY + 5, 1.5, laneH - 10, "#cfd6e6"); g.globalAlpha = 1; }
-    if (b.len * ppw / n < 5) continue;
-    for (let k = 0; k < n; k++) {
+    let m = 1; while (m < n && (n % m || b.len * ppw / n * m < 5)) m++;   // 込み合うときは間引いて出す
+    if (m === n && n > 1) continue;
+    for (let k = 0; k < n; k += m) {
       const f = k / n * b.len, x = X(b.w + f), q = f * 4 % 1 < 1e-9, e = f * 8 % 1 < 1e-9;
       g.fillStyle = q ? "#d5dae6" : e ? "#4aa3bd" : "#b14fb5"; g.beginPath();
       const r = q ? 5.5 : 3.8; for (let z = 0; z < 6; z++) g.lineTo(x + Math.sin(z * Math.PI / 3) * r, my - Math.cos(z * Math.PI / 3) * r); g.fill();
@@ -203,7 +215,7 @@ function drawEdit(X, wl, wr, my) {
   for (let i = from; i < c.notes.length && c.notes[i].w < wr; i++) show.push(c.notes[i]);
   for (const n of show.reverse()) if (n.end) long(X(n.w), X(n.end.w), my, nr, n.type, n.count); else dot(X(n.w), my, nr, n.type);
   if (pending) { const a = X(wOf(pending)); g.globalAlpha = .6; long(a, Math.max(a, X(off ?? wOf(cur))), my, nr, pending.type); g.globalAlpha = 1; }
-  g.beginPath(); g.arc(vx, my, nr * 1.62, 0, 7); g.lineWidth = 2.5; g.strokeStyle = C.cur; g.stroke();
+  g.beginPath(); g.arc(off != null && !drag ? X(wOf(cur)) : vx, my, nr * 1.62, 0, 7); g.lineWidth = 2.5; g.strokeStyle = C.cur; g.stroke();
 }
 // 再生中: BPM と SCROLL どおり
 function drawLive(now, my) {
@@ -260,7 +272,7 @@ function tick(t) {
     if (p.pos > p.end) stop();
   } else if (off != null) view = off; else view = ease(view, wOf(cur), .0004);
   vx = ease(vx, playing ? L.jx : L.cx, .5, 14);
-  ppw = ease(ppw, Math.max(544, grid * 24) * zoom, .5);
+  ppw = ease(ppw, 544 * zoom, .5);
   draw(); if (busy) wake();
 }
 // 音は絵と別に並べる(絵が止まっても打音が抜けないように)
@@ -273,39 +285,51 @@ const held = (id, f) => { let a, b; const el = $(id), end = () => { clearTimeout
   down(id, e => { end(); f(); a = setTimeout(() => { b = setInterval(f, 65); }, 320); });
   for (const n of ["pointerup", "pointercancel", "lostpointercapture"]) el.addEventListener(n, end); };
 held("prev", () => move(-1)); held("next", () => move(1));
-down("don", () => hitKey("d")); down("ka", () => hitKey("k"));
-down("roll", () => hitLong("r")); down("balloon", () => hitLong("b")); down("del", hitErase);
+down("don", () => key("d", () => hitKey("d"))); down("ka", () => key("k", () => hitKey("k")));
+down("roll", () => key("r", () => hitLong("r"))); down("balloon", () => key("b", () => hitLong("b"))); down("del", () => key("del", hitErase));
 let bigUsed = false;
 down("big", () => { big = !big; bigUsed = false; buttons(); });
 for (const id of ["don", "ka"]) $(id).addEventListener("pointerdown", () => { bigUsed = true; });
-for (const n of ["pointerup", "pointercancel"]) $("big").addEventListener(n, () => { if (big && bigUsed) { big = false; buttons(); } });
+for (const n of ["pointerup", "pointercancel"]) $("big").addEventListener(n, () => { if (!tap && big && bigUsed) { big = false; buttons(); } });
 down("play", () => playing ? stop() : play());
 down("undo", () => back(undo, redo)); down("redo", () => back(redo, undo));
-function buttons() { $("big").classList.toggle("on", big); for (const [id, k] of [["roll", "r"], ["balloon", "b"]]) $(id).classList.toggle("on", !!pending && pending.type.toLowerCase() === k); }
+function buttons() { $("big").classList.toggle("on", big); $("app").classList.toggle("tap", tap);
+  for (const [id, k] of [["don", "d"], ["ka", "k"]]) $(id).classList.toggle("sel", brush === k);
+  for (const [id, k] of [["roll", "r"], ["balloon", "b"], ["del", "del"]]) $(id).classList.toggle("on", tap ? brush === k : !!pending && pending.type.toLowerCase() === k); }
 
+// 画面を回して出しているときは、指の位置も同じだけ回す
+let turn = false;
+const pt = e => turn ? { clientX: e.clientY, clientY: document.body.clientWidth - e.clientX } : { clientX: e.clientX, clientY: e.clientY };
+function orient() {
+  const W = document.body.clientWidth, H = document.body.clientHeight, s = $("app").style;
+  turn = H > W && (matchMedia("(pointer:coarse)").matches || W < 600);
+  document.documentElement.classList.toggle("turn", turn);
+  s.width = turn ? H + "px" : ""; s.height = turn ? W + "px" : ""; s.transform = turn ? `translateX(${W}px) rotate(90deg)` : "";
+  fit();
+}
 const fingers = new Map(); let drag = null, pinch = null;
 cv.addEventListener("pointerdown", e => {
-  e.preventDefault(); $("pop").hidden = true; cv.setPointerCapture(e.pointerId); fingers.set(e.pointerId, e);
-  const x = e.clientX, y = e.clientY, side = x < L.x0 && x >= L.padL - 20 && y < L.colH;
-  if (fingers.size === 2 && drag && drag.kind === "lane") { const [a, b] = [...fingers.values()]; pinch = { d: Math.abs(a.clientX - b.clientX) || 1, z: zoom }; off = null; return; }
+  e.preventDefault(); $("pop").hidden = true; cv.setPointerCapture(e.pointerId); const { clientX: x, clientY: y } = pt(e); fingers.set(e.pointerId, pt(e));
+  const side = x < L.x0 && x >= L.padL - 20 && y < L.colH;
+  if (fingers.size === 2 && drag && drag.kind === "lane") { const [a, b] = [...fingers.values()]; pinch = { d: Math.abs(a.clientX - b.clientX) || 1, z: zoom }; return; }
   if (fingers.size > 1) return;
   if (!side && !(y > L.stripY && y < L.gogoY + L.gogoH && x > L.lx && x < L.x1)) return;
-  if (playing) stop();
+  const live = !!playing; if (live) stop();
   const kind = side ? (x >= L.x0 - 24 ? "song" : "ruler") : y < L.laneY ? "strip" : "lane";
-  drag = { id: e.pointerId, kind, x, y, w: view, moved: false, v: 0, lx: x, ly: y, t: e.timeStamp };
+  drag = { id: e.pointerId, live, kind, x, y, w: view, moved: false, v: 0, lx: x, ly: y, t: e.timeStamp };
   if (kind === "song") songTo(y);
 });
 const songTo = y => { const w = (L.colH - 4 - y) / (L.colH - 8) * songW(); go(snap(T.barAtW(c, Math.max(0, w)), 0), true); };
 cv.addEventListener("pointermove", e => {
-  if (!fingers.has(e.pointerId)) return; fingers.set(e.pointerId, e);
-  if (pinch) { const [a, b] = [...fingers.values()]; if (b) { zoom = Math.max(.35, Math.min(3, pinch.z * Math.abs(a.clientX - b.clientX) / pinch.d)); wake(); } return; }
+  if (!fingers.has(e.pointerId)) return; const q = pt(e); fingers.set(e.pointerId, q);
+  if (pinch) { const [a, b] = [...fingers.values()]; if (b) { zoom = Math.max(.35, Math.min(8, pinch.z * Math.abs(a.clientX - b.clientX) / pinch.d)); wake(); } return; }
   if (!drag || e.pointerId !== drag.id) return;
-  if (drag.kind === "song") return songTo(e.clientY);
-  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  if (drag.kind === "song") return songTo(q.clientY);
+  const dx = q.clientX - drag.x, dy = q.clientY - drag.y;
   if (!drag.moved && Math.hypot(dx, dy) < 7) return; drag.moved = true;
   const s = drag.kind === "ruler" ? 1 / BAR : -1 / (drag.kind === "strip" ? ppw * .25 : ppw), ruler = drag.kind === "ruler";
-  const dt = Math.max(1, e.timeStamp - drag.t) / 1000, step1 = (ruler ? e.clientY - drag.ly : e.clientX - drag.lx) * s;
-  drag.v = drag.v * .6 + step1 / dt * .4; drag.lx = e.clientX; drag.ly = e.clientY; drag.t = e.timeStamp;
+  const dt = Math.max(1, e.timeStamp - drag.t) / 1000, step1 = (ruler ? q.clientY - drag.ly : q.clientX - drag.lx) * s;
+  drag.v = drag.v * .6 + step1 / dt * .4; drag.lx = q.clientX; drag.ly = q.clientY; drag.t = e.timeStamp;
   off = Math.max(0, drag.w + (ruler ? dy : dx) * s); const p = snapW(off); cur = p; wake();
 });
 const lift = e => {
@@ -314,6 +338,7 @@ const lift = e => {
   if (!drag || drag.id !== e.pointerId) return;
   const d = drag; drag = null;
   if (d.kind === "song") return;
+  if (!d.moved && tap && d.kind === "lane" && d.y < L.laneY + L.laneH) { if (!d.live && e.type === "pointerup") tapAt(d.x); return; }
   if (!d.moved) { if (d.kind === "ruler") go(snap(T.barAtW(c, Math.max(0, view + (L.laneY + L.laneH / 2 - d.y) / BAR)), 0)); else go(snapW(view + (d.x - (d.kind === "strip" ? L.cx : vx)) / (d.kind === "strip" ? ppw * .25 : ppw))); return; }
   const fling = e.timeStamp - d.t < 60 && Math.abs(d.v) > .4 ? d.v * .22 : 0;   // 弾いたら少し先まで
   const p = snapW(off + fling); off = null; go(p);
@@ -351,11 +376,13 @@ $("menu").onclick = () => {
   sheet(`<h2>${esc(c.title || "無題")}</h2>
     <label class="b pri">譜面・音源を開く<input type="file" id="fOpen" multiple></label>
     ${list.length > 1 ? list.map((x, i) => `<button class="b${i === course ? " on" : ""}" data-k="${i}">${esc(x.name)} ★${esc(x.level)}</button>`).join("") : ""}
-    <button class="b${step ? " on" : ""}" id="fStep">置いたら次へ進む</button>
+    <button class="b${tap ? " on" : ""}" id="fTap">タップで音符を置く</button>
+    <button class="b${step ? " on" : ""}" id="fStep"${tap ? " hidden" : ""}>置いたら次へ進む</button>
     <button class="b" id="fNew">新しい譜面</button>`);
   $("fOpen").onchange = e => files([...e.target.files]);
   $("card").querySelectorAll("[data-k]").forEach(b => { b.onclick = () => { open(text, +b.dataset.k); $("sheet").hidden = true; }; });
   $("fStep").onclick = () => { step = !step; $("fStep").classList.toggle("on", step); };
+  $("fTap").onclick = () => { tap = !tap; pending = null; off = null; $("fTap").classList.toggle("on", tap); $("fStep").hidden = tap; buttons(); wake(); try { localStorage.setItem("neotja-web-tap", tap ? "1" : "0"); } catch (_) { } };
   $("fNew").onclick = () => { sheet(`<h2>今の譜面を消して、新しく作りますか？</h2><button class="b pri" id="yes">新しく作る</button><button class="b" id="no">やめる</button>`);
     $("yes").onclick = () => { open(BLANK); $("sheet").hidden = true; }; $("no").onclick = () => { $("sheet").hidden = true; }; };
 };
@@ -376,8 +403,9 @@ addEventListener("keydown", e => {
   if (f && !(e.repeat && !k.startsWith("arrow"))) { e.preventDefault(); f(); }
 });
 
+try { tap = localStorage.getItem("neotja-web-tap") !== "0"; } catch (_) { }
 let saved = null; try { saved = JSON.parse(localStorage.getItem("neotja-web")); } catch (_) { }
 if (!saved || !open(saved.text, saved.course)) open(SAMPLE);
-new ResizeObserver(fit).observe($("app")); addEventListener("orientationchange", () => setTimeout(fit, 200)); fit();
+new ResizeObserver(orient).observe(document.body); addEventListener("orientationchange", () => setTimeout(orient, 200)); orient();
 // 試験から中を見るための口
-window.neo = { get s() { return { doc, c, cur, view, vx, ppw, grid, playing, undo: undo.length, L, big, pending }; }, text: () => T.build(doc), open, setGrid, files };
+window.neo = { get s() { return { doc, c, cur, view, vx, ppw, grid, playing, undo: undo.length, L, big, pending, tap, brush, off, turn, se: A.loaded() }; }, text: () => T.build(doc), open, setGrid, files };

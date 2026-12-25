@@ -1,6 +1,11 @@
-// 音源と打音。打音は合成音だけを使う(ゲームの素材は入れない)。
+// 音源と打音。打音は se/ の音(身内で使う分だけ。git には入れない)。無ければ合成音。
 let ac = null, out = null, song = null, se = null, don = null, ka = null, src = null;
 export const track = { bytes: null, buf: null, name: "" };
+
+// 最初の1打から鳴るように、触られる前に読んでおく
+const ready = {};
+for (const k of ["don", "ka"]) fetch(`se/${k}.wav`).then(r => r.ok ? r.arrayBuffer() : null).then(b => b &&
+  new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 1, 44100).decodeAudioData(b)).then(b => { if (b) ready[k] = b; }).catch(() => { });
 
 function noise(sec, f) {
   const n = Math.floor(ac.sampleRate * sec), b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0);
@@ -31,7 +36,7 @@ export function wake() {
 export function hit(kind, when = 0) {
   wake();
   const s = ac.createBufferSource();
-  s.buffer = kind === "k" || kind === "K" ? ka : don; s.connect(se);
+  s.buffer = kind === "k" || kind === "K" ? ready.ka || ka : ready.don || don; s.connect(se);
   s.start(Math.max(when, ac.currentTime));
 }
 export async function load(bytes, name) {
@@ -51,3 +56,5 @@ export function start(at, rate) {
     when: sec => t0 + (sec - at) / rate, clock: () => ac.currentTime };
 }
 export function stop() { try { if (src) src.stop(); } catch (_) { } src = null; }
+
+export const loaded = () => Object.keys(ready);

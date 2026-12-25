@@ -84,4 +84,11 @@ export async function preview() {
   ev("pointerdown", cv, 500, y); ev("pointerup", cv, 500, y); await wait(60); o.same = body() === b;
   const t = performance.now(); for (let i = 0; i < 100; i++) neo.draw(); o.drawMs = (performance.now() - t) / 100; return o;
 }
-export async function see(w) { neo.open(PLAY); tab("play"); const L = neo.s.L; for (const [t, x] of [["pointerdown", w], ["pointerup", w]]) ev(t, cv, L.pl + (L.W - L.pl - L.pr) * x / 6, L.songY + 5); await wait(500); return [neo.s.view, neo.s.c.cmds.filter(x => x.name === "LYRIC").map(x => +x.sec.toFixed(4))]; }
+export async function see(w) { neo.open(PLAY); tab("play"); const S = neo.s.song; for (const [t, x] of [["pointerdown", w], ["pointerup", w]]) ev(t, cv, S.x + S.w * x / 6, S.y + 5); await wait(500); return [neo.s.view, neo.s.c.cmds.filter(x => x.name === "LYRIC").map(x => +x.sec.toFixed(4))]; }
+// 歌詞の帯: 途中を押すと新しい歌詞、字の上を押すと直す、消すは帯のどこでも
+export async function lyric() {
+  const o = {}; neo.open("TITLE:t\nBPM:120\nCOURSE:Oni\n#START\n0,\n0,\n#END\n"); tab("cmd"); await wait(100); const y = () => rowY("LYRIC");
+  pen("LYRIC"); await tap(0, y()); await say("きみの"); neo.draw(); o.toEnd = neo.s.chips[0].end > neo.s.L.W; await tap(.5, y()); o.newOne = $("ask").querySelector("input").value; await say("声が"); o.two = full();
+  neo.draw(); const q = neo.s.chips.find(z => z.cmd.value === "きみの"); o.cut = Math.abs(q.end - X(.5)) < 1; await tap(.02, y()); o.edit = $("ask").querySelector("input").value; await say("ぼくの");
+  pen("del"); await tap(.4, y()); o.del = full(); return o;
+}

@@ -98,7 +98,7 @@ function pickPen(name) {
 }
 function tapCmd(x, y) {
   const w = view + (x - L.nx) / ppw(), row = L.rows.find(z => y >= z.y && y < z.y + z.h), S = 14 / ppw();
-  const chip = chips.find(z => x >= z.x - 4 && x < z.x + Math.max(z.w, 24) && y >= z.y && y < z.y + z.h);
+  const chip = chips.find(z => x >= z.x - 4 && x < (pen === "del" && z.end || z.x + (z.end ? z.w : Math.max(z.w, 24))) && y >= z.y && y < z.y + z.h);
   if (pen === "del") {
     if (chip) return dropCmd(chip.cmd);
     if (!row || row.kind !== "GOGO" && row.kind !== "BARLINE") return;
@@ -185,7 +185,7 @@ function fit() {
   L.rows = ROWS.map(([label, h, kind]) => { const z = { label, kind, y, h: h * u }; y += z.h; return z; }); L.lab = pl + 60;
   // プレビュー: Neo のレーン(947×130、下の段 29)をそのまま縮める。左は太鼓の分だけ
   const px0 = pl + 118, ps = (W - px0 - 4) / 947, ph = 130 * ps, pf = 29 * ps;
-  Object.assign(L, { px0, ps, ph, pf, py: Math.round(topH + (songY - topH - ph - pf) / 2) });
+  Object.assign(L, { px0, ps, ph, pf, py: Math.round(topH + (keyY - topH - ph - pf) * .4) });
   $("app").classList.toggle("small", W - pl - pr < 740);
   L.nx = Math.round(pl + (W - pl - pr) * .38); L.nr = Math.min(23, L.laneH * .16);
   for (const [k, v] of Object.entries({ pl, pr, topH, keyY, keyH })) $("app").style.setProperty("--" + k, v + "px");
@@ -306,12 +306,13 @@ function drawPlay() {
   const gap = py - 3 - topH, R = W - L.pr - 4, room = W - pl - L.pr, ty = topH + gap * (c.subtitle ? .34 : .5);
   line(c.course + (c.level ? ` ★${c.level}` : ""), pl + 4, topH + gap * .5, 17, "#fff", "left", room * .26);
   line(c.title, R, ty, 19, "#fff", "right", room * .68); line(c.subtitle, R, topH + gap * .76, 12.5, C.dim, "right", room * .68);
-  const ly = c.lyrics || (c.lyrics = c.cmds.filter(x => x.name === "LYRIC")); let now = null; for (const x of ly) if (x.sec <= s + 1e-6) now = x;
-  if (now) line(now.value, W / 2, (py + ph + pf + 3 + L.songY) / 2, 23, "#fff", "center", room);
+  const ly = lyrics(); let now = null; for (const x of ly) if (x.sec <= s + 1e-6) now = x;
+  if (now) line(now.value, W / 2, (py + ph + pf + 3 + L.keyY) / 2, 26, "#fff", "center", room);
   let lo = 0, hi = c.combo.length; while (lo < hi) { const m = (lo + hi) >> 1; if (past(c.combo[m])) lo = m + 1; else hi = m; }
   if (lo) { g.font = `800 ${q * (lo > 999 ? .5 : .63)}px ${FONT}`; g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round"; g.lineWidth = q * .14; g.strokeStyle = "#14161b"; g.strokeText(lo, cx, cy + 1); g.fillStyle = "#fff"; g.fillText(lo, cx, cy + 1); }
   drawEnd();
 }
+const lyrics = () => c.lyrics || (c.lyrics = c.cmds.filter(x => x.name === "LYRIC"));
 // 命令編集: 段ごとに札と帯
 function drawCmd(X, z, wl, wr) {
   const { W, rows, lab, nx, topH, laneY } = L, end = rows[6].y + rows[6].h, note = rows[2]; chips = [];
@@ -325,10 +326,22 @@ function drawCmd(X, z, wl, wr) {
   }
   const next = {}, lo = lower(c.cmds, wl - 3), list = [];
   for (let i = lo; i < c.cmds.length && c.cmds[i].w < wr + 1; i++) list.push(c.cmds[i]);
+  // 歌詞は次の歌詞まで帯を伸ばす。頭が画面の外なら、字は左端に残す
+  const ly = lyrics(), lq = row.LYRIC;
+  for (let i = ly.length - 1; i >= 0; i--) {
+    const v = ly[i], x = X(v.w), e = Math.min(W + 5, i + 1 < ly.length ? X(ly[i + 1].w) : Infinity); if (e <= lab) break; if (x > W || e - x < 1) continue;
+    if (v.value) {
+      const a = Math.max(-5, x), tx = Math.max(x, lab); box(a, lq.y + 4, e - a, lq.h - 9, "#5b82c470"); g.lineWidth = 1; g.strokeStyle = "#7fa3df"; g.strokeRect(a, lq.y + 4, e - a, lq.h - 9);
+      g.save(); g.beginPath(); g.rect(tx, lq.y, Math.max(0, e - tx - 3), lq.h); g.clip(); text(v.value, tx + 8, lq.y + lq.h / 2 - .5, 13, "#fff", "left", 700); const tw = g.measureText(v.value).width + 16; g.restore();
+      chips.push({ x: tx, w: Math.min(tw, e - tx), y: lq.y, h: lq.h, cmd: v, end: e });
+    } else chips.push({ x, w: Math.min(24, e - x), y: lq.y, h: lq.h, cmd: v });
+    box(x - 1, lq.y + 2, 2, lq.h - 5, "#c8c8c8");
+  }
   // 右から描く。次の札にぶつかる所で切る
   for (const v of list.reverse()) {
     const x = X(v.w), kind = v.name.startsWith("GOGO") ? "GOGO" : v.name.startsWith("BAR") ? "BARLINE" : v.name, q = row[kind];
     if (kind === "GOGO" || kind === "BARLINE") { box(x - 1, q.y + 2, 2, q.h - 5, "#c8c8c8"); continue; }
+    if (kind === "LYRIC") continue;
     const gap = (next[kind] ?? 1e9) - x; if (gap < 1) continue; next[kind] = x;
     if (gap > 14 && x < W && x > -400) {
       g.font = `700 13px ${FONT}`; const t = v.value.replace(/\s*\/\s*/, "/"), w = Math.min(gap - 2, Math.max(24, g.measureText(t).width + 18));
@@ -357,17 +370,19 @@ function drawWave(X, my, h, z) {
   g.globalAlpha = 1;
 }
 // 下の棒: 曲全体の音符の多さ
+// プレビューでは再生ボタンの右、ほかの画面では下のキーの上
+const songBox = () => mode === "play" ? { x: L.pl + L.keyH + 18, w: L.W - L.pl - L.pr - L.keyH - 24, y: L.keyY + L.keyH / 2 - 16, h: 32 } : { x: L.pl, w: L.W - L.pl - L.pr, y: L.songY, h: L.songH };
 const songW = () => Math.max(1, c.endW, view);
 function drawSong() {
-  const { W, pl, pr, songY, songH } = L, w = W - pl - pr, n = Math.floor(w / 4), S = songW();
+  const { x, w, y, h } = songBox(), n = Math.floor(w / 4), S = songW();
   if (!c.bins || c.bins.length !== n || c.binW !== S) {
     c.bins = new Float32Array(n); c.binW = S; let mx = 1;
     for (const z of c.notes) mx = Math.max(mx, ++c.bins[Math.min(n - 1, Math.floor(z.w / S * n))]);
     c.bins = c.bins.map(v => v / mx);
   }
-  box(0, songY, W, songH, C.bg2);
-  c.bins.forEach((v, i) => { if (v) box(pl + i * 4, songY + songH - 1 - v * (songH - 3), 3, v * (songH - 3), "#ef6b6b"); });
-  box(pl + view / S * w - 1, songY, 2, songH, "#fff");
+  if (mode === "play") { g.beginPath(); g.roundRect(x - 6, y - 4, w + 12, h + 8, 10); g.fillStyle = C.bg2; g.fill(); } else box(0, y, L.W, h, C.bg2);
+  c.bins.forEach((v, i) => { if (v) box(x + i * 4, y + h - 1 - v * (h - 3), 3, v * (h - 3), "#ef6b6b"); });
+  box(x + view / S * w - 1, y, 2, h, "#fff");
 }
 
 /* ---- 動かす。何も動いていなければ描かない ---- */
@@ -434,7 +449,7 @@ function orient() {
 }
 const live2 = () => !$("ask").hidden && $("ask").dataset.stay === "1";   // 直しながら譜面を動かせる窓
 const fingers = new Map(); let drag = null, pinch = null;
-const songTo = x => go((x - L.pl) / (L.W - L.pl - L.pr) * songW(), true);
+const songTo = x => { const b = songBox(); go(Math.max(0, Math.min(1, (x - b.x) / b.w)) * songW(), true); };
 const inBalloon = w => c.notes.find(n => n.type === "b" && w > n.w - 20 / ppw() && w < n.end.w + 20 / ppw());
 // 終わりのつまみ。頭の方が近ければ頭
 function tailAt(x) {
@@ -448,7 +463,7 @@ cv.addEventListener("pointerdown", e => {
     const [a, b] = [...fingers.values()]; letGo(); drag = null; pinch = { d: Math.abs(a.x - b.x) || 1, z: zoom }; aim = null; return;
   }
   if (fingers.size > 1 || y < L.topH) return;
-  const live = !!playing, song = y >= L.songY - 4, lane = y >= L.laneY && y < (mode === "cmd" ? L.songY - 4 : L.gogoY) && mode !== "play", edit = lane && mode === "note" && !asking;
+  const live = !!playing, song = y >= (mode === "play" ? L.keyY : L.songY - 4), lane = y >= L.laneY && y < (mode === "cmd" ? L.songY - 4 : L.gogoY) && mode !== "play", edit = lane && mode === "note" && !asking;
   if (live) stop();
   const w = view + (x - L.nx) / ppw(), tail = edit && !live && tailAt(x), bal = edit && !live && !tail && inBalloon(w);
   if (tail && blocked(tail.type)) return;
@@ -616,4 +631,4 @@ setAuto(auto);
 if (!saved || !open(saved.text, saved.course)) open(SAMPLE);
 new ResizeObserver(orient).observe(document.body); addEventListener("orientationchange", () => setTimeout(orient, 200)); orient();
 // 試験から中を見るための口
-window.neo = { get s() { return { doc, c, view, aim, ppw: ppw(), grid, playing, undo: undo.length, L, brush, auto, rate, turn, mode, pen, val, chips, se: A.loaded(), peaks: A.track.peaks && A.track.peaks.length }; }, text: () => T.build(doc), open, setGrid, files, draw };
+window.neo = { get s() { return { doc, c, view, aim, ppw: ppw(), grid, playing, undo: undo.length, L, brush, auto, rate, turn, mode, pen, val, chips, song: songBox(), se: A.loaded(), peaks: A.track.peaks && A.track.peaks.length }; }, text: () => T.build(doc), open, setGrid, files, draw };

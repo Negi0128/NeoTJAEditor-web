@@ -1,5 +1,6 @@
 import * as T from "./tja.js";
 import * as A from "./audio.js";
+import * as K from "./keep.js";
 import * as O from "./out.js";
 
 const $ = id => document.getElementById(id);
@@ -47,7 +48,10 @@ function go(w, jump) { aim = wOf(snapW(w)); if (jump) view = aim; wake(); }
 function commit(d) { undo.push(doc); if (undo.length > 300) undo.shift(); redo = []; use(d); }
 function use(d) { doc = d; c = T.compile(doc, at(view).bi + 40); keep(); buttons(); wake(); }
 let keepT = 0;
-function keep() { clearTimeout(keepT); keepT = setTimeout(() => { try { localStorage.setItem("neotja-web", JSON.stringify({ text: T.build(doc), course, name: fname })); } catch (_) { } }, 400); }
+function flush() { if (!keepT) return; clearTimeout(keepT); keepT = 0; try { localStorage.setItem("neotja-web", JSON.stringify({ text: T.build(doc), course, name: fname })); } catch (_) { } }
+function keep() { clearTimeout(keepT); keepT = setTimeout(flush, 400); }
+// 別のアプリへ移った後は続きが動かないことがあるので、離れる時に書く
+addEventListener("pagehide", flush); document.addEventListener("visibilitychange", () => { if (document.hidden) flush(); });
 function back(from, to) { closeAsk(); if (playing) stop(); if (!from.length) return; sel.clear(); to.push(doc); use(from.pop()); }
 
 const nextOf = w => c.notes.find(n => n.w > w + 1e-9);
@@ -673,7 +677,7 @@ $("menu").onclick = () => {
   $("fOpen").onchange = e => files([...e.target.files]);
   $("card").querySelectorAll("[data-k]").forEach(b => { b.onclick = () => { open(text, +b.dataset.k, fname); $("sheet").hidden = true; }; });
   $("fNew").onclick = () => { sheet(`<h2>今の譜面を消して、新しく作りますか？</h2><button class="b pri" id="yes">新しく作る</button><button class="b" id="no">やめる</button>`);
-    $("yes").onclick = () => { open(BLANK); $("sheet").hidden = true; }; $("no").onclick = () => { $("sheet").hidden = true; }; };
+    $("yes").onclick = () => { open(BLANK); drop(); $("sheet").hidden = true; }; $("no").onclick = () => { $("sheet").hidden = true; }; };
 };
 /* ---- 書き出し ---- */
 const extOf = s => (s.match(/\.[A-Za-z0-9]+$/) || [""])[0].toLowerCase();
@@ -702,13 +706,26 @@ function output(asZip) {
   sheet(note.map(t => `<p>${esc(t)}</p>`).join("") + files.map((f, i) => `<button class="b pri" data-f="${i}">${esc(f.name)}</button>`).join("") + `<button class="b" id="no">閉じる</button>`);
   $("card").querySelectorAll("[data-f]").forEach(b => { b.onclick = () => hand([files[b.dataset.f]]); }); $("no").onclick = () => { $("sheet").hidden = true; };
 }
-const drop = () => { A.track.bytes = A.track.buf = A.track.peaks = null; };
+const drop = () => { songNo++; A.track.bytes = A.track.buf = A.track.peaks = null; K.del().catch(() => { }); };
+let songNo = 0;
 async function files(list) {
   $("sheet").hidden = true;
   const tja = list.find(f => /\.tja$/i.test(f.name)), snd = list.find(f => f !== tja && (/^audio\//.test(f.type) || /\.(ogg|mp3|wav|m4a|aac|flac|opus)$/i.test(f.name)));
   if (!tja && !snd) return toast("譜面（.tja）か音源を選んでください");
   if (tja && open(T.decode(await tja.arrayBuffer()), 0, tja.name.replace(/\.tja$/i, "")) && !snd) { drop(); toast(c.wave ? `音源は「${c.wave}」です` : "譜面を開きました"); }
-  if (snd) { toast("音源を読み込んでいます"); try { await A.load(await snd.arrayBuffer(), snd.name); toast(snd.name); } catch (_) { drop(); toast("この音源は読めませんでした"); } wake(); }
+  if (snd) {
+    if (playing) stop(); drop(); const no = songNo; toast("音源を読み込んでいます");
+    try { const b = await snd.arrayBuffer(); if (no !== songNo || !await A.load(b, snd.name)) return; }
+    catch (_) { if (no === songNo) { drop(); toast("この音源は読めませんでした"); } return; }
+    toast(snd.name); wake();
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { }); await K.put(A.track.bytes, snd.name); } catch (_) { if (no === songNo) toast("空きが足りず、音源を端末に残せませんでした"); }
+  }
+}
+// 前に開いていた曲の音源を戻す
+async function restore() {
+  const no = songNo;
+  try { const s = await K.get(); if (s && no === songNo) { await A.load(s.bytes, s.name); wake(); } }
+  catch (_) { if (no === songNo) A.track.bytes = null; }
 }
 
 /* PC で試すとき用 */
@@ -722,7 +739,7 @@ addEventListener("keydown", e => {
 
 let saved = null; try { auto = localStorage.getItem("neotja-web-auto") !== "0"; saved = JSON.parse(localStorage.getItem("neotja-web")); } catch (_) { }
 setAuto(auto);
-if (!saved || !open(saved.text, saved.course, saved.name || "")) open(SAMPLE);
+if (saved && open(saved.text, saved.course, saved.name || "")) restore(); else open(SAMPLE);
 new ResizeObserver(orient).observe(document.body); addEventListener("orientationchange", () => setTimeout(orient, 200)); orient();
 // 試験から中を見るための口
-window.neo = { get s() { return { doc, c, view, aim, ppw: ppw(), grid, playing, undo: undo.length, L, brush, auto, rate, turn, mode, pen, val, chips, song: songBox(), selOn, sel: [...sel], clip: clip && clip.items.length, se: A.loaded(), peaks: A.track.peaks && A.track.peaks.length }; }, text: () => T.build(doc), open, setGrid, files, draw, pack };
+window.neo = { get s() { return { doc, c, view, aim, ppw: ppw(), grid, playing, undo: undo.length, L, brush, auto, rate, turn, mode, pen, val, chips, song: songBox(), selOn, sel: [...sel], clip: clip && clip.items.length, se: A.loaded(), peaks: A.track.peaks && A.track.peaks.length, track: A.track.bytes && [A.track.name, A.track.bytes.byteLength] }; }, text: () => T.build(doc), open, setGrid, files, draw, pack };

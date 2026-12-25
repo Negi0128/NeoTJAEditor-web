@@ -53,8 +53,10 @@ function peaks(buf) {
 }
 export async function load(bytes, name) {
   track.bytes = bytes; track.name = name; track.buf = track.peaks = null;
-  track.buf = await wake().decodeAudioData(bytes.slice(0));
-  track.peaks = peaks(track.buf);
+  // 開き直した直後は、まだ触られていないので鳴らす口を作らずに読む
+  const buf = await (ac || new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 1, 48000)).decodeAudioData(bytes.slice(0));
+  if (track.bytes !== bytes) return false;   // 読んでいる間に別の曲になった
+  track.buf = buf; track.peaks = peaks(buf); return true;
 }
 // 曲の at 秒から rate 倍で流す。戻り値は「いま耳に届いている秒」を返す関数。
 export function start(at, rate) {

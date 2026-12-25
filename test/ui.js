@@ -124,3 +124,10 @@ export async function out() {
   await load("TITLE:t\nBPM:120\nWAVE:a.ogg\nCOURSE:Oni\n#START\n1,\n#END\n", "a.tja", "b.wav"); o.wave = [neo.pack().list.map(f => f.name), sj(neo.pack().list[0].bytes).match(/WAVE:.*/)[0].trim()];
   await load("TITLE:t😀\nBPM:120\nCOURSE:Oni\n#START\n1,\n#END\n", "e/moji?.tja"); zip(); o.note = [...$("card").querySelectorAll("p")].map(p => p.textContent); o.bom = [...neo.pack().list[0].bytes.slice(0, 3)]; await wait(50); return o;
 }
+// 音源が残るか: kept(1) → 読み直す → kept(2) → 読み直す → kept(3)。neo.s.track が残っていれば良い
+export async function kept(n) {
+  const o = { track: neo.s.track, peaks: neo.s.peaks, title: neo.text().split("\n")[0] };
+  if (n === 1) { await sound(); btn("play"); await wait(100); btn("play"); o.track = neo.s.track; tab("note"); neo.open(neo.text().replace("サンプル", "残る"), 0, "t"); }
+  if (n === 2) { neo.files([new File([new Uint8Array(9)], "bad.wav")]); await neo.files([new File(["TITLE:別\nBPM:120\nCOURSE:Oni\n#START\n1,\n#END\n"], "b.tja")]); await wait(100); o.after = neo.s.track; }
+  return o;
+}

@@ -33,15 +33,28 @@ export function wake() {
   if (ac.state !== "running") ac.resume();
   return ac;
 }
+let ahead = [];                        // これから鳴る打音
+export function hush() { for (const s of ahead) try { s.stop(); } catch (_) { } ahead = []; }
 export function hit(kind, when = 0) {
   wake();
   const s = ac.createBufferSource();
   s.buffer = kind === "k" || kind === "K" ? ready.ka || ka : ready.don || don; s.connect(se);
   s.start(Math.max(when, ac.currentTime));
+  if (when > ac.currentTime) { ahead.push(s); s.onended = () => { ahead = ahead.filter(x => x !== s); }; }
+}
+// 波形を描くための、5ミリ秒ごとの大きさ(0〜1)
+export const PEAK = .005;
+function peaks(buf) {
+  const n = Math.ceil(buf.duration / PEAK), out = new Float32Array(n), d = buf.getChannelData(0), st = buf.sampleRate * PEAK;
+  let top = 1e-6;
+  for (let i = 0; i < n; i++) { let m = 0; for (let k = Math.floor(i * st), e = Math.min(d.length, (i + 1) * st); k < e; k += 2) { const v = Math.abs(d[k]); if (v > m) m = v; } out[i] = m; if (m > top) top = m; }
+  for (let i = 0; i < n; i++) out[i] /= top;
+  return out;
 }
 export async function load(bytes, name) {
-  track.bytes = bytes; track.name = name; track.buf = null;
+  track.bytes = bytes; track.name = name; track.buf = track.peaks = null;
   track.buf = await wake().decodeAudioData(bytes.slice(0));
+  track.peaks = peaks(track.buf);
 }
 // 曲の at 秒から rate 倍で流す。戻り値は「いま耳に届いている秒」を返す関数。
 export function start(at, rate) {
@@ -55,6 +68,6 @@ export function start(at, rate) {
   return { now: () => at + (ac.currentTime - t0 - lat()) * rate,
     when: sec => t0 + (sec - at) / rate, clock: () => ac.currentTime };
 }
-export function stop() { try { if (src) src.stop(); } catch (_) { } src = null; }
+export function stop() { hush(); try { if (src) src.stop(); } catch (_) { } src = null; }
 
 export const loaded = () => Object.keys(ready);

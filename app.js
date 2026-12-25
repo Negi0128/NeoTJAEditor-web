@@ -3,95 +3,81 @@ import * as A from "./audio.js";
 
 const $ = id => document.getElementById(id);
 const cv = $("cv"), g = cv.getContext("2d");
-const C = { bg: "#0d1117", line: "#2e3a50", dim: "#8490ab", fg: "#d7def0", lane: "#1a1c22", cream: "#fff6e4",
-  d: "#ff5f5a", k: "#5cc4fb", r: "#f6c945", b: "#ff9a4d", cur: "#f5b82e", gogo: "#e2a13c", edge: "#aab2c5" };
+const C = { bg: "#0f1117", bg2: "#161b27", line: "#2e3a50", dim: "#8490ab", fg: "#cdd6f4", lane: "#14171f", cream: "#fff6e4",
+  d: "#ff5f5a", k: "#5cc4fb", r: "#f6c945", b: "#ff9a4d", gogo: "#e2a13c", now: "#ff4040" };
+// 刻みの色は Neo の作譜ペインと同じ
+const GCOL = { 4: "#ebebeb", 8: "#46a0ff", 12: "#af73ff", 16: "#ffcd3c", 24: "#ff6eb9", 32: "#5adc82", 40: "#b7a7ff", 48: "#ff9646", 64: "#6ee1e1" };
 const GRIDS = [4, 8, 12, 16, 20, 24, 32, 40, 48, 64, 96, 192];
 const RATES = [1, .75, .5, .25];
+const BRUSH = ["d", "k", "D", "K", "r", "R", "b", "del"];
 const FONT = '"Hiragino Sans","Yu Gothic UI",Meiryo,system-ui,sans-serif';
 
 const BLANK = "TITLE:新しい譜面\nSUBTITLE:--\nBPM:160\nWAVE:\nOFFSET:0\nDEMOSTART:0\n\nCOURSE:Oni\nLEVEL:10\nBALLOON:\n\n#START\n0,\n#END\n";
 const SAMPLE = "TITLE:サンプル\nBPM:170\nWAVE:\nOFFSET:0\n\nCOURSE:Oni\nLEVEL:9\nBALLOON:8\n\n#START\n1011201010202010,\n1011201022102020,\n1011201010222010,\n3000300040004000,\n#GOGOSTART\n#SCROLL 1.25\n1012102010121020,\n1012102012121212,\n#SCROLL 1\n101010202020,\n1000200030004000,\n#GOGOEND\n5000000000000008,\n7000000000080000,\n1000200010002000,\n3000000000000000,\n#END\n";
 
 let doc, c;                          // 譜面と、そこから出した時刻
-let cur = { bi: 0, a: 0, b: 16 };    // 今の位置(小節 bi の a/b)
-let grid = 16, rate = 1, big = false, pending = null, playing = null, step = false;
-let tap = true, brush = "d";         // レーンを押した所へ brush を置く
-let undo = [], redo = [];
-let L = {}, view = 0, vx = 0, zoom = 1, ppw = 544, off = null;
+let view = 0, aim = null;            // 赤い線の所(4/4 の1小節 = 1)と、そこへ寄っていく先
+let grid = 16, rate = 1, zoom = 1, auto = true, brush = "d", playing = null;
+let undo = [], redo = [], L = {};
+const PPW = 544;                     // 1小節の幅。刻みを変えても変えない
 
 /* ---- 位置 ---- */
+const ppw = () => PPW * zoom;
 const slots = bi => Math.max(1, Math.round(c.bars[bi].len * grid));
 const wOf = p => c.bars[p.bi].w + p.a / p.b * c.bars[p.bi].len;
-const secOf = p => T.secAt(c, p.bi, p.a / p.b);
+const at = w => { const bi = T.barAtW(c, Math.max(0, w)), b = c.bars[bi]; return { bi, p: Math.max(0, w - b.w) / b.len }; };
+const secW = w => { if (w < 0) return w * 240 / c.bars[0].bpm; const q = at(w); return T.secAt(c, q.bi, Math.min(1, q.p)); };
+const head = n => ({ bi: T.barAtW(c, n.w), a: n.i, b: n.N });
 function room(bi) { if (bi + 8 > c.bars.length) c = T.compile(doc, bi + 40); }
-function snap(bi, p, how = Math.round) {
-  const n = slots(bi), k = how(p * n + (how === Math.floor ? 1e-6 : 0));
-  if (k >= n) { room(bi + 1); return { bi: bi + 1, a: 0, b: slots(bi + 1) }; }
-  return { bi, a: Math.max(0, k), b: n };
+function snapW(w, how = Math.round) {
+  const { bi, p } = at(w), n = slots(bi), k = how(p * n + (how === Math.floor ? 1e-6 : 0));
+  room(bi + 1);
+  return k >= n ? { bi: bi + 1, a: 0, b: slots(bi + 1) } : { bi, a: Math.max(0, k), b: n };
 }
-function snapW(w) { w = Math.max(0, w); const bi = T.barAtW(c, w); return snap(bi, (w - c.bars[bi].w) / c.bars[bi].len); }
-function move(d) {
-  if (playing) stop();
-  const n = slots(cur.bi), f = cur.a / cur.b * n;
-  let k = d > 0 ? Math.floor(f + 1e-6) + 1 : Math.ceil(f - 1e-6) - 1, bi = cur.bi;
-  if (k >= n) { bi++; k = 0; room(bi); } else if (k < 0) { if (!bi) return; bi--; k = slots(bi) - 1; }
-  go({ bi, a: k, b: slots(bi) });
-}
-function go(p, jump) { cur = p; off = null; if (jump) view = wOf(cur); wake(); }
+function go(w, jump) { aim = wOf(snapW(w)); if (jump) view = aim; wake(); }
 
 /* ---- 編集 ---- */
 function commit(d) { undo.push(doc); if (undo.length > 300) undo.shift(); redo = []; use(d); }
-function use(d) { doc = d; c = T.compile(doc, cur.bi + 40); keep(); wake(); }
+function use(d) { doc = d; c = T.compile(doc, at(view).bi + 40); keep(); buttons(); wake(); }
 let keepT = 0;
 function keep() { clearTimeout(keepT); keepT = setTimeout(() => { try { localStorage.setItem("neotja-web", JSON.stringify({ text: T.build(doc), course })); } catch (_) { } }, 400); }
-function back(from, to) { if (playing) stop(); if (!from.length) return; to.push(doc); pending = null; use(from.pop()); buttons(); }
+function back(from, to) { if (playing) stop(); if (!from.length) return; to.push(doc); use(from.pop()); }
 
-function hitKey(k) {
-  A.hit(k);
-  if (playing) stop();
-  if (pending) { pending = null; buttons(); }
-  const type = big ? k.toUpperCase() : k, w = wOf(cur), n = T.noteAt(c, w);
-  if (!n && T.longOver(c, w)) return;
-  let d = n ? T.erase(doc, c, n) : doc;
-  if (!n || (!T.isLong(n.type) && n.type !== type)) d = T.place(d, n ? T.compile(d, cur.bi + 40) : c, cur, type);
-  commit(d);
-  if (step && !tap) move(1);
+const nextOf = w => c.notes.find(n => n.w > w + 1e-9);
+const blocked = t => t === "b" && c.branched && (toast("分岐のある譜面の風船は、まだ直せません"), true);
+// 終わりを置ける所: 頭の1つ先から、次の音符の手前まで
+function endAt(n, w) {
+  const step = 1 / grid, nx = nextOf(n.w), lim = nx ? nx.w : Infinity;
+  let p = snapW(Math.max(w, n.w + step));
+  if (wOf(p) >= lim - 1e-9) p = snapW(lim - step, Math.floor);
+  return wOf(p) > n.w + 1e-9 && wOf(p) < lim - 1e-9 ? p : null;
 }
-function hitErase() {
-  if (playing) stop();
-  if (pending) { pending = null; buttons(); return wake(); }
-  const w = wOf(cur), n = T.noteAt(c, w) || T.longOver(c, w);
-  if (n) commit(T.erase(doc, c, n));
-}
-// 1回目で頭、位置を送って2回目で終わり
-function hitLong(kind) {
-  if (playing) stop();
-  const type = kind === "r" && big ? "R" : kind, w = wOf(cur);
-  if (!pending || pending.type.toLowerCase() !== kind) {
-    const n = T.noteAt(c, w);
-    if (n && T.isLong(n.type)) { commit(T.erase(doc, c, n)); return; }
-    if (T.longOver(c, w)) return;
-    if (kind === "b" && c.branched) return toast("分岐のある譜面には、まだ風船を置けません");
-    pending = { ...cur, type }; buttons(); return wake();
-  }
-  const from = pending; pending = null; buttons();
-  if (w <= wOf(from) + 1e-9) return wake();
-  const count = Math.max(1, Math.round((w - wOf(from)) * grid));
-  commit(T.placeLong(doc, c, from, cur, from.type, count));
-}
-
-// レーンの x を押したとき。画面は動かさない(続けて隣を押せるように)
-function tapAt(x) {
-  const w = view + (x - vx) / ppw;
-  let n = null, d = 12 / ppw;            // 音符の上を押したら、刻みより音符を優先する
+function nearNote(w) {
+  let n = null, d = 12 / ppw();         // 音符の上を押したら、刻みより音符を優先する
   for (const z of c.notes) { if (z.w > w + d) break; if (Math.abs(z.w - w) < d) { d = Math.abs(z.w - w); n = z; } }
-  cur = n ? { bi: T.barAtW(c, n.w), a: n.i, b: n.N } : snapW(w); off = view;
-  if (brush === "del") hitErase(); else if (brush === "r" || brush === "b") hitLong(brush); else hitKey(brush);
+  return n;
 }
-function key(k, f) { if (!tap) return f(); if (brush !== k) pending = null; brush = k; A.wake(); buttons(); wake(); }
+function tapAt(x) {
+  const w = view + (x - L.nx) / ppw(); if (w < -.5 / grid) return;
+  const n = nearNote(w), p = n ? head(n) : snapW(w), pw = n ? n.w : wOf(p), over = n || T.longOver(c, pw);
+  if (over && blocked(over.type)) return;
+  if (brush === "del" || over && over.type === brush) { if (over) commit(T.erase(doc, c, over)); return; }
+  if (over && !n) return;                // 連打の途中には置けない
+  if (blocked(brush)) return;
+  const d = n ? T.erase(doc, c, n) : doc, c2 = n ? T.compile(d, c.bars.length) : c;
+  if (!T.isLong(brush)) { A.hit(brush); return commit(T.place(d, c2, p, brush)); }
+  const to = n && n.end && !n.broken ? { bi: T.barAtW(c, n.end.w), a: n.end.i, b: n.end.N } : endAt({ w: pw }, pw + .25);
+  if (!to) return toast("次の音符が近くて置けません");
+  commit(T.placeLong(d, c2, p, to, brush, 5));
+}
+function askCount(n) {
+  if (blocked("b")) return;
+  const w = n.w;
+  ask(n.count, v => { const m = c.notes.find(z => z.type === "b" && Math.abs(z.w - w) < 1e-9); if (m) commit(T.setCount(doc, c, m, v)); });
+}
 
 /* ---- 再生 ---- */
-function hits(from) {
+function hits() {
   const q = [];
   for (const n of c.notes) {
     if (!n.end) { q.push([n.sec, n.type]); continue; }
@@ -99,23 +85,37 @@ function hits(from) {
     let k = Math.floor((s1 - n.sec) * v + 1e-6); if (n.type === "b") k = Math.min(k, n.count);
     for (let i = 0; i < k; i++) q.push([n.sec + i * (n.type === "b" ? 1 / v : (s1 - n.sec) / k), "d"]);
   }
-  return q.filter(x => x[0] >= from - 1e-6).sort((a, b) => a[0] - b[0]);
+  return q.sort((a, b) => a[0] - b[0]);
 }
-function play() {
+const from = (q, s) => { let i = 0; while (i < q.length && q[i][0] < s - 1e-6) i++; return i; };
+function play(s = secW(aim ?? view)) {
   A.wake();
   if (A.track.bytes && !A.track.buf) return toast("音源を読み込んでいます");
-  pending = null; buttons();
-  const at = secOf(cur), run = A.start(at - c.offset, rate);
-  playing = { at, run, q: hits(at), i: 0, pos: at, t: performance.now(),
+  const run = A.start(s - c.offset, rate), q = hits(); aim = null;
+  playing = { at: s, run, q, i: from(q, s), pos: s,
     end: Math.max(c.bars[c.written] ? c.bars[c.written].sec : 0, A.track.buf ? A.track.buf.duration + c.offset : 0) + .5 };
   $("playIcon").setAttribute("d", "M7 5h4v14H7zM13 5h4v14h-4z"); wake();
 }
 function stop() {
   if (!playing) return;
-  A.stop();
-  const p = T.posAt(c, Math.max(0, playing.pos)); playing = null;
-  cur = snap(p.bi, p.p, Math.floor); view = c.bars[p.bi].w + p.p * c.bars[p.bi].len; off = null;
+  A.stop(); playing = null; aim = wOf(snapW(view, Math.floor));
   $("playIcon").setAttribute("d", "M8 5v14l11-7z"); wake();
+}
+// 音は絵と別に並べる(絵が止まっても打音が抜けないように)
+function pump() {
+  const p = playing; if (!p) return;
+  const until = p.run.now() + c.offset + .45 * rate;
+  while (p.i < p.q.length && p.q[p.i][0] < until) { const [s, k] = p.q[p.i++]; if (auto) A.hit(k, p.run.when(s - c.offset)); }
+}
+setInterval(pump, 100);
+function setAuto(v) {
+  auto = v; $("auto").classList.toggle("on", v); store("auto", v ? "1" : "0");
+  if (!playing) return;
+  if (!v) A.hush(); else { playing.i = from(playing.q, playing.run.now() + c.offset + .02); pump(); }
+}
+function setRate(v) {
+  const s = playing ? playing.pos : null; if (playing) { A.stop(); playing = null; }
+  rate = v; $("rate").textContent = "×" + v.toFixed(2).replace(/0$/, ""); if (s != null) play(s);
 }
 
 /* ---- 寸法 ---- */
@@ -127,179 +127,148 @@ function fit() {
   // 切り欠きのある側だけ空ける。iPhone は左右どちらにも同じ余白を申告する。
   const turned = window.orientation ?? (screen.orientation ? screen.orientation.angle : 0);
   const sl = px("--sl"), sr = px("--sr"), notchRight = sl > 20 && (turned === -90 || turned === 270);
-  const padL = notchRight ? 14 : Math.max(sl - 4, 6), padR = notchRight ? sr - 4 : 6, sb = px("--sb");
-  const railW = 72, x1 = W - padR - railW, colW = 62, x0 = padL + colW;
-  const keyH = Math.max(76, Math.min(108, H * .275)), keyY = H - Math.max(sb, 10) - keyH - 2;
-  const topH = Math.max(30, Math.min(42, H * .1)), tagH = 20, stripH = 20, hsH = 24, gogoH = 14;
-  const laneY = topH + tagH + stripH, laneH = Math.max(60, Math.min(118, keyY - 10 - laneY - hsH - gogoH));
-  L = { W, H, r, x0, x1, padL, colW, topH, tagY: topH, tagH, stripY: topH + tagH, stripH, laneY, laneH, hsY: laneY + laneH, hsH, gogoY: laneY + laneH + hsH, gogoH, keyY, playW: 58, colH: keyY - 10 };
-  L.lx = x0 + L.playW; L.cx = Math.round((L.lx + x1) / 2); L.jx = L.lx + 62; L.nr = Math.min(22, laneH * .2);
-  const s = $("app").style;
-  for (const [k, v] of Object.entries({ x0, x1, padL, railW, playW: L.playW, laneY, laneH, topH, keyY, keyH })) s.setProperty("--" + k, v + "px");
-  if (!vx) vx = L.cx;
+  const pl = notchRight ? 14 : Math.max(sl, 10), pr = notchRight ? sr : 10, sb = px("--sb");
+  const topH = Math.max(40, Math.min(48, H * .118)), keyH = Math.max(56, Math.min(76, H * .175)), keyY = H - Math.max(sb - 3, 10) - keyH;
+  const ruler = 22, songH = 16, gogoH = Math.max(24, Math.min(34, H * .085)), laneY = topH + ruler, songY = keyY - 10 - songH, gogoY = songY - 8 - gogoH;
+  L = { W, H, r, pl, pr, topH, ruler, laneY, laneH: gogoY - laneY, gogoY, gogoH, songY, songH, keyY, keyH };
+  L.nx = Math.round(pl + (W - pl - pr) * .38); L.nr = Math.min(23, L.laneH * .16);
+  for (const [k, v] of Object.entries({ pl, pr, topH, keyY, keyH })) $("app").style.setProperty("--" + k, v + "px");
   wake();
 }
 
 /* ---- 描く ---- */
 const text = (s, x, y, size, col, align = "left", w = 600) => { g.font = `${w} ${size}px ${FONT}`; g.fillStyle = col; g.textAlign = align; g.textBaseline = "middle"; g.fillText(s, x, y); };
 const box = (x, y, w, h, col) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
-const rbox = (x, y, w, h, r, col) => { g.fillStyle = col; g.beginPath(); g.roundRect(x, y, w, h, r); g.fill(); };
 const colOf = t => t === "r" || t === "R" ? C.r : t === "b" ? C.b : t === "d" || t === "D" ? C.d : C.k;
-const isBig = t => t === "D" || t === "K" || t === "R";
-function dot(x, y, r, t) { g.beginPath(); g.arc(x, y, isBig(t) ? r * 1.38 : r, 0, 7); g.fillStyle = colOf(t); g.fill(); g.lineWidth = Math.max(1, r * .14); g.strokeStyle = C.cream; g.stroke(); }
-function long(x, x2, y, r, t, n) {
-  if (isBig(t)) r *= 1.38;
-  g.lineCap = "round"; g.beginPath(); g.moveTo(x, y); g.lineTo(x2, y);
-  g.lineWidth = r * 2; g.strokeStyle = C.cream; g.stroke(); g.lineWidth = r * 1.72; g.strokeStyle = colOf(t); g.stroke(); g.lineCap = "butt";
-  if (n) text(String(n), x, y + .5, r * .95, "#3a1c00", "center", 800);
+const big = (t, r) => t === "D" || t === "K" || t === "R" ? r * 1.4 : r;
+function dot(k, x, y, r, t) {
+  r = big(t, r);
+  for (const [q, col] of [[r, "#1a1a1a"], [r - 1, C.cream], [r * .8, colOf(t)]]) { k.beginPath(); k.arc(x, y, q, 0, 7); k.fillStyle = col; k.fill(); }
 }
-function clip(x, y, w, h, f) { g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); f(); g.restore(); }
+function long(k, x, x2, y, r, t, n) {
+  r = big(t, r); k.lineCap = "round";
+  for (const [q, col] of [[2 * r, "#1a1a1a"], [2 * r - 2, C.cream], [1.6 * r, colOf(t)]]) { k.beginPath(); k.moveTo(x, y); k.lineTo(x2, y); k.lineWidth = q; k.strokeStyle = col; k.stroke(); }
+  k.lineCap = "butt";
+  if (n) { k.font = `800 ${r * .95}px ${FONT}`; k.textAlign = "center"; k.textBaseline = "middle"; k.fillStyle = "#3a1c00"; k.fillText(String(n), x, y + .5); }
+}
 const lower = (a, v) => { let lo = 0, hi = a.length; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m].w < v) lo = m + 1; else hi = m; } return lo; };
+const mmss = s => { const m = Math.floor(Math.max(0, s) / 60); return `${String(m).padStart(2, "0")}:${(Math.max(0, s) - m * 60).toFixed(3).padStart(6, "0")}`; };
 
 function draw() {
-  const { x0, x1, lx, cx, laneY, laneH, nr } = L, my = laneY + laneH / 2;
-  g.setTransform(L.r, 0, 0, L.r, 0, 0); box(0, 0, L.W, L.H, C.bg);
-  const now = playing ? playing.pos : 0;
-  const X = w => vx + (w - view) * ppw, wl = view - (vx - lx) / ppw - .3, wr = view + (L.W - vx) / ppw + .1;
-
-  clip(x0, 0, L.W - x0, L.H, () => {
-    box(x0, L.stripY, L.W, L.stripH, "#141821"); box(x0, laneY, L.W, laneH, C.lane);
-    for (const y of [L.stripY, laneY, laneY + laneH]) box(x0, y - .5, L.W, 1, C.edge);
-    // 前後の見渡し
-    const sp = ppw * .25, sx = w => cx + (w - view) * sp, sl = view - (cx - x0) / sp - .1, sr = view + (L.W - cx) / sp + .1;
-    for (let i = T.barAtW(c, Math.max(0, sl)); i < c.bars.length && c.bars[i].w < sr; i++) if (c.bars[i].show) box(sx(c.bars[i].w), L.stripY, 1, L.stripH, "#8b94aa");
-    for (let i = lower(c.notes, sl); i < c.notes.length && c.notes[i].w < sr; i++) {
-      const n = c.notes[i], y = L.stripY + L.stripH / 2;
-      if (n.end) long(sx(n.w), sx(n.end.w), y, 3.4, n.type); else { g.beginPath(); g.arc(sx(n.w), y, isBig(n.type) ? 5 : 3.6, 0, 7); g.fillStyle = colOf(n.type); g.fill(); }
-    }
-    box(cx - 1.5, L.stripY, 3, L.stripH, "#f2e05b");
-  });
-
-  clip(lx, 0, L.W - lx, L.H, () => {
-    if (playing) drawLive(now, my); else drawEdit(X, wl, wr, my);
-    // 命令の札とゴーゴーの帯
-    for (const [a, b] of c.gogos.map(z => [X(z.w0), X(z.w1)])) if (b > lx && a < L.W) box(a, L.gogoY + 2, b - a, L.gogoH - 4, C.gogo);
-    const end = {};
-    for (let i = lower(c.tags, wl - .3); i < c.tags.length && c.tags[i].w < wr; i++) {
-      const t = c.tags[i], x = X(t.w), hs = t.kind === "scroll";
-      if (x < (end[t.kind] ?? -1e9)) continue;          // 重なる札は出さない
-      g.font = `700 11px ${FONT}`; const w = g.measureText(t.text).width + 14;
-      rbox(x, hs ? L.hsY + 4 : L.tagY + 1, w, 16, 5, hs ? "#e7e9ef" : "#33415f");
-      text(t.text, x + w / 2, hs ? L.hsY + 12.5 : L.tagY + 9.5, 11, hs ? "#1a2030" : C.fg, "center", 700); end[t.kind] = x + w + 3;
-    }
-  });
-  box(lx - .5, laneY, 1, laneH, C.line);
-  box(x1, 0, L.W - x1, L.H, "#0b0e15ee"); box(x1, 0, 1, L.H, C.line);
-  drawSide();
-  const p = playing ? T.posAt(c, Math.max(0, now)) : cur, s = playing ? now : secOf(cur), m = Math.floor(s / 60);
-  $("mNo").textContent = `${p.bi + 1} 小節`;
-  $("time").textContent = `${String(m).padStart(2, "0")}:${(s - m * 60).toFixed(3).padStart(6, "0")}`;
-}
-
-// 止めている間: 等間隔
-function drawEdit(X, wl, wr, my) {
-  const { laneY, laneH, nr } = L;
+  const { W, H, topH, ruler, laneY, laneH, gogoY, gogoH, nr, nx } = L, my = laneY + laneH / 2, z = ppw();
+  const X = w => nx + (w - view) * z, wl = view - (nx + 40) / z, wr = view + (W - nx + 40) / z;
+  g.setTransform(L.r, 0, 0, L.r, 0, 0); box(0, 0, W, H, C.bg);
+  box(0, topH, W, ruler, C.bg2); box(0, laneY, W, laneH, C.lane); box(0, gogoY, W, gogoH, "#11141b");
+  drawWave(X, my, laneH, z);
+  for (const q of c.gogos) {
+    const a = Math.max(-5, X(q.w0)), b = Math.min(W + 5, X(q.w1)); if (b <= a) continue;
+    box(a, laneY, b - a, laneH, "#e2a13c1c"); box(a, gogoY + 4, b - a, gogoH - 8, "#e2a13c70");
+    g.lineWidth = 1; g.strokeStyle = C.gogo; g.strokeRect(a, gogoY + 4, b - a, gogoH - 8);
+  }
+  // 刻みと小節線
+  const sub = GCOL[grid] || GCOL[64]; let lastX = -1e9;
   for (let bi = T.barAtW(c, Math.max(0, wl)); bi < c.bars.length && c.bars[bi].w < wr; bi++) {
-    const b = c.bars[bi], n = slots(bi);
-    if (b.len * ppw > 3 || b.show) { g.globalAlpha = b.show ? 1 : .3; box(X(b.w) - .75, laneY + 5, 1.5, laneH - 10, "#cfd6e6"); g.globalAlpha = 1; }
-    let m = 1; while (m < n && (n % m || b.len * ppw / n * m < 5)) m++;   // 込み合うときは間引いて出す
-    if (m === n && n > 1) continue;
-    for (let k = 0; k < n; k += m) {
-      const f = k / n * b.len, x = X(b.w + f), q = f * 4 % 1 < 1e-9, e = f * 8 % 1 < 1e-9;
-      g.fillStyle = q ? "#d5dae6" : e ? "#4aa3bd" : "#b14fb5"; g.beginPath();
-      const r = q ? 5.5 : 3.8; for (let z = 0; z < 6; z++) g.lineTo(x + Math.sin(z * Math.PI / 3) * r, my - Math.cos(z * Math.PI / 3) * r); g.fill();
+    const b = c.bars[bi], n = slots(bi), x0 = X(b.w), wide = b.len * z;
+    let m = 1; while (m < n && (n % m || wide / n * m < 5)) m++;     // 込み合うときは間引いて出す
+    if (m < n) {
+      g.globalAlpha = .45;
+      for (let k = m; k < n; k += m) {
+        const f = k / n * b.len * 4, q = Math.abs(f - Math.round(f)) < 1e-6, h = q ? laneH : laneH * .34;
+        box(X(b.w + k / n * b.len) - .5, laneY + laneH - h, 1, h, q ? "#ebebeb" : sub);
+      }
     }
+    g.globalAlpha = b.show ? bi < c.written ? 1 : .55 : .35; box(x0 - 1, laneY, 2, laneH, "#fff"); g.globalAlpha = 1;
+    if (x0 - lastX < 34) continue;
+    lastX = x0; box(x0, topH, 1, ruler, C.line);
+    text(String(bi + 1), x0 + 5, topH + 11, 11.5, C.fg);
+    if (wide > 110) text(mmss(b.sec), x0 + 34, topH + 11.5, 9.5, C.dim, "left", 400);
   }
-  const from = lower(c.notes, wl), show = [];
-  for (const n of c.notes) if (n.end && n.w < wl && n.end.w > wl) show.push(n);
-  for (let i = from; i < c.notes.length && c.notes[i].w < wr; i++) show.push(c.notes[i]);
-  for (const n of show.reverse()) if (n.end) long(X(n.w), X(n.end.w), my, nr, n.type, n.count); else dot(X(n.w), my, nr, n.type);
-  if (pending) { const a = X(wOf(pending)); g.globalAlpha = .6; long(a, Math.max(a, X(off ?? wOf(cur))), my, nr, pending.type); g.globalAlpha = 1; }
-  g.beginPath(); g.arc(off != null && !drag ? X(wOf(cur)) : vx, my, nr * 1.62, 0, 7); g.lineWidth = 2.5; g.strokeStyle = C.cur; g.stroke();
-}
-// 再生中: BPM と SCROLL どおり
-function drawLive(now, my) {
-  const { laneY, laneH, nr, lx } = L, R = L.W + 60, k = 544 / 240;
-  const at = (s, o) => vx + (s - now) * o.bpm * o.scroll * k;
-  g.beginPath(); g.arc(vx, my, nr * 1.3, 0, 7); g.lineWidth = 2.5; g.strokeStyle = "#8d8a86"; g.stroke();
-  for (const b of c.bars) if (b.show) { const x = at(b.sec, b); if (x > lx && x < R) box(x - .75, laneY, 1.5, laneH, "#cfcac2"); }
-  let hit = null;
-  for (let i = c.notes.length - 1; i >= 0; i--) {
-    const n = c.notes[i];
-    if ((n.end ? n.end.sec : n.sec) <= now) { hit = hit || n; continue; }
-    if (n.end) { const a = at(n.sec, n), z = at(n.end.sec, n); if (n.type === "b" && n.sec <= now) long(vx, vx, my, nr, "b", n.count); else if (Math.min(a, z) < R && Math.max(a, z) > lx - 60) long(a, z, my, nr, n.type, n.count); }
-    else { const x = at(n.sec, n); if (x > lx - 60 && x < R) dot(x, my, nr, n.type); }
+  // 音符
+  const show = [];
+  for (const n of c.notes) { if (n.w >= wl) break; if (n.end && n.end.w > wl) show.push(n); }
+  for (let i = lower(c.notes, wl); i < c.notes.length && c.notes[i].w < wr; i++) show.push(c.notes[i]);
+  for (const n of show.reverse()) {
+    if (!n.end) { dot(g, X(n.w), my, nr, n.type); continue; }
+    long(g, X(n.w), X(n.end.w), my, nr, n.type, n.count);
+    if (playing || n.broken) continue;
+    const x = X(n.end.w), h = nr * .82; g.beginPath(); g.roundRect(x - 7, my - h, 14, h * 2, 7); g.fillStyle = "#fff"; g.fill();
+    box(x - 2.5, my - h * .5, 1.5, h, "#888"); box(x + 1.5, my - h * .5, 1.5, h, "#888");
   }
-  const age = hit && !hit.end ? now - hit.sec : 1;
-  if (age < .18) { g.globalAlpha = 1 - age / .18; g.beginPath(); g.arc(vx, my, nr * (1.3 + age * 5), 0, 7); g.lineWidth = 4; g.strokeStyle = colOf(hit.type); g.stroke(); g.globalAlpha = 1; }
+  if (ring) { const a = X(ring.w); g.beginPath(); g.arc(a, my, nr * (1.25 + .5 * ring.k), 0, 7); g.lineWidth = 3; g.strokeStyle = "#fff"; g.stroke(); }
+  box(nx - 1, topH, 2, gogoY + gogoH - topH, C.now);
+  drawSong();
+  const s = playing ? playing.pos : secW(view);
+  $("mNo").textContent = `${at(view).bi + 1} 小節`; $("time").textContent = mmss(s);
 }
-// 左の縦: 小節の目盛りと、曲全体の音符の多さ
-const BAR = 46;
-function songW() { return Math.max(1, c.endW, c.bars[Math.min(cur.bi, c.bars.length - 1)].w); }
-function drawSide() {
-  const { padL, colW, colH, laneY, laneH } = L, my = laneY + laneH / 2, dx = padL + colW - 20, n = Math.floor((colH - 8) / 3);
-  clip(padL, 0, colW, colH, () => {
-    box(padL, 0, colW, colH, "#10141d");
-    let ly = 1e9;
-    for (let i = T.barAtW(c, Math.max(0, view - (colH - my) / BAR - 1)); i < c.bars.length; i++) {
-      const b = c.bars[i], y = my - (b.w - view) * BAR; if (y < -30) break;
-      if (ly - y < 16) continue; ly = y;
-      box(padL, y - .75, dx - padL - 2, 1.5, i < c.written ? "#cfd6e6" : "#4a546d");
-      const h = b.len * BAR; for (let q = 1; q < 4 && h > 30; q++) box(padL, y - q * h / 4, 8, 1, q === 2 ? "#4aa3bd" : "#b14fb5");
-      if (h > 16 || i % 4 === 0) text(String(i + 1), padL + (dx - padL) / 2 + 3, y - Math.min(h, BAR) / 4, 12, C.dim, "center", 400);
-    }
-    const bins = new Float32Array(n), W = songW(); let mx = 1;
-    for (const z of c.notes) { const i = Math.min(n - 1, Math.floor(z.w / W * n)); mx = Math.max(mx, ++bins[i]); }
-    box(dx, 0, 20, colH, "#0d1117");
-    for (let i = 0; i < n; i++) if (bins[i]) { const w = 2 + bins[i] / mx * 16; box(dx + 20 - w, colH - 4 - (i + 1) * 3, w, 2, "#ef6b6b"); }
-    box(dx, colH - 5 - view / W * (colH - 8), 20, 2, "#fff"); box(padL, my - 1, colW, 2, C.cur);
-  });
-  box(padL + colW - .5, 0, 1, colH, C.line);
+function drawWave(X, my, h, z) {
+  const pk = A.track.peaks; if (!pk) return;
+  g.fillStyle = "#4f7fb8"; g.globalAlpha = .45;
+  const st = 1.5; let s0 = secW(view - L.nx / z) - c.offset;
+  for (let x = 0; x < L.W; x += st) {
+    const s1 = secW(view + (x + st - L.nx) / z) - c.offset; let m = 0;
+    for (let i = Math.max(0, Math.floor(s0 / A.PEAK)), e = Math.min(pk.length - 1, Math.floor(s1 / A.PEAK)); i <= e; i++) if (pk[i] > m) m = pk[i];
+    if (m) g.fillRect(x, my - m * h * .47, 1, m * h * .94);
+    s0 = s1;
+  }
+  g.globalAlpha = 1;
+}
+// 下の棒: 曲全体の音符の多さ
+const songW = () => Math.max(1, c.endW, view);
+function drawSong() {
+  const { W, pl, pr, songY, songH } = L, w = W - pl - pr, n = Math.floor(w / 4), S = songW();
+  if (!c.bins || c.bins.length !== n || c.binW !== S) {
+    c.bins = new Float32Array(n); c.binW = S; let mx = 1;
+    for (const z of c.notes) mx = Math.max(mx, ++c.bins[Math.min(n - 1, Math.floor(z.w / S * n))]);
+    c.bins = c.bins.map(v => v / mx);
+  }
+  box(0, songY, W, songH, C.bg2);
+  c.bins.forEach((v, i) => { if (v) box(pl + i * 4, songY + songH - 1 - v * (songH - 3), 3, v * (songH - 3), "#ef6b6b"); });
+  box(pl + view / S * w - 1, songY, 2, songH, "#fff");
 }
 
 /* ---- 動かす。何も動いていなければ描かない ---- */
-let raf = 0, lastT = 0;
+let raf = 0, lastT = 0, ring = null;
 function wake() { if (!raf) { lastT = performance.now(); raf = requestAnimationFrame(tick); } }
 function tick(t) {
   raf = 0; if (!L.W) return;
   const dt = Math.min(.05, Math.max(0, (t - lastT) / 1000)); lastT = t;
   let busy = false;
-  const ease = (a, b, eps, k = 18) => { if (Math.abs(b - a) < eps) return b; busy = true; return a + (b - a) * (1 - Math.exp(-dt * k)); };
   if (playing) {
-    const p = playing; p.pos = Math.max(p.at, p.run.now() + c.offset); busy = true;
-    pump();
-    const q = T.posAt(c, p.pos); view = c.bars[q.bi].w + q.p * c.bars[q.bi].len;
+    const p = playing; p.pos = Math.max(p.at, p.run.now() + c.offset); busy = true; pump();
+    const q = T.posAt(c, p.pos); view = p.pos < 0 ? p.pos * c.bars[0].bpm / 240 : c.bars[q.bi].w + q.p * c.bars[q.bi].len;
     if (p.pos > p.end) stop();
-  } else if (off != null) view = off; else view = ease(view, wOf(cur), .0004);
-  vx = ease(vx, playing ? L.jx : L.cx, .5, 14);
-  ppw = ease(ppw, 544 * zoom, .5);
+  } else if (aim != null) {
+    if (Math.abs(aim - view) * ppw() < .3) { view = aim; aim = null; } else { view += (aim - view) * (1 - Math.exp(-dt * 18)); busy = true; }
+  }
+  if (ring && drag && drag.hold) { ring.k = Math.min(1, (t - drag.t0) / HOLD); busy = true; }
   draw(); if (busy) wake();
 }
-// 音は絵と別に並べる(絵が止まっても打音が抜けないように)
-function pump() { const p = playing; if (!p) return; const until = p.run.now() + c.offset + .45 * rate; while (p.i < p.q.length && p.q[p.i][0] < until) { const [s, k] = p.q[p.i++]; A.hit(k, p.run.when(s - c.offset)); } }
-setInterval(pump, 100);
 
 /* ---- 指 ---- */
-const down = (id, f) => $(id).addEventListener("pointerdown", e => { e.preventDefault(); f(e); });
-const held = (id, f) => { let a, b; const el = $(id), end = () => { clearTimeout(a); clearInterval(b); };
-  down(id, e => { end(); f(); a = setTimeout(() => { b = setInterval(f, 65); }, 320); });
-  for (const n of ["pointerup", "pointercancel", "lostpointercapture"]) el.addEventListener(n, end); };
-held("prev", () => move(-1)); held("next", () => move(1));
-down("don", () => key("d", () => hitKey("d"))); down("ka", () => key("k", () => hitKey("k")));
-down("roll", () => key("r", () => hitLong("r"))); down("balloon", () => key("b", () => hitLong("b"))); down("del", () => key("del", hitErase));
-let bigUsed = false;
-down("big", () => { big = !big; bigUsed = false; buttons(); });
-for (const id of ["don", "ka"]) $(id).addEventListener("pointerdown", () => { bigUsed = true; });
-for (const n of ["pointerup", "pointercancel"]) $("big").addEventListener(n, () => { if (!tap && big && bigUsed) { big = false; buttons(); } });
+const HOLD = 420;
+const down = (id, f) => $(id).addEventListener("pointerdown", e => { e.preventDefault(); A.wake(); $("pop").hidden = true; f(e); });
 down("play", () => playing ? stop() : play());
 down("undo", () => back(undo, redo)); down("redo", () => back(redo, undo));
-function buttons() { $("big").classList.toggle("on", big); $("app").classList.toggle("tap", tap);
-  for (const [id, k] of [["don", "d"], ["ka", "k"]]) $(id).classList.toggle("sel", brush === k);
-  for (const [id, k] of [["roll", "r"], ["balloon", "b"], ["del", "del"]]) $(id).classList.toggle("on", tap ? brush === k : !!pending && pending.type.toLowerCase() === k); }
+down("auto", () => setAuto(!auto));
+function buttons() {
+  $("undo").disabled = !undo.length; $("redo").disabled = !redo.length;
+  [...$("pal").children].forEach((b, i) => b.classList.toggle("on", BRUSH[i] === brush));
+}
+for (const t of BRUSH) {
+  const b = document.createElement("button"); b.className = "tile"; b.dataset.t = t;
+  if (t === "del") b.innerHTML = '<svg viewBox="0 0 24 24"><path d="M9 5h11v14H9l-6-7zM12 9l5 6M17 9l-5 6"/></svg>';
+  else {
+    const e = document.createElement("canvas"), k = e.getContext("2d"); e.width = 174; e.height = 126; k.scale(3, 3);
+    if (T.isLong(t)) long(k, t === "b" ? 23 : 20, 38, 21, 12, t, t === "b" ? 5 : 0); else dot(k, 29, 21, 13.5, t);
+    b.append(e);
+  }
+  b.addEventListener("pointerdown", e => { e.preventDefault(); A.wake(); $("pop").hidden = true; brush = t; if (playing) stop(); buttons(); });
+  $("pal").append(b);
+}
 
 // 画面を回して出しているときは、指の位置も同じだけ回す
 let turn = false;
-const pt = e => turn ? { clientX: e.clientY, clientY: document.body.clientWidth - e.clientX } : { clientX: e.clientX, clientY: e.clientY };
+const pt = e => turn ? { x: e.clientY, y: document.body.clientWidth - e.clientX } : { x: e.clientX, y: e.clientY };
 function orient() {
   const W = document.body.clientWidth, H = document.body.clientHeight, s = $("app").style;
   turn = H > W && (matchMedia("(pointer:coarse)").matches || W < 600);
@@ -308,40 +277,55 @@ function orient() {
   fit();
 }
 const fingers = new Map(); let drag = null, pinch = null;
+const songTo = x => go((x - L.pl) / (L.W - L.pl - L.pr) * songW(), true);
+const inBalloon = w => c.notes.find(n => n.type === "b" && w > n.w - 20 / ppw() && w < n.end.w + 20 / ppw());
+// 終わりのつまみ。頭の方が近ければ頭
+function tailAt(x) {
+  const w = view + (x - L.nx) / ppw(), d = 24 / ppw();
+  return c.notes.find(n => n.end && !n.broken && Math.abs(n.end.w - w) < d && Math.abs(n.end.w - w) < Math.abs(n.w - w) && !nearNote(w));
+}
 cv.addEventListener("pointerdown", e => {
-  e.preventDefault(); $("pop").hidden = true; cv.setPointerCapture(e.pointerId); const { clientX: x, clientY: y } = pt(e); fingers.set(e.pointerId, pt(e));
-  const side = x < L.x0 && x >= L.padL - 20 && y < L.colH;
-  if (fingers.size === 2 && drag && drag.kind === "lane") { const [a, b] = [...fingers.values()]; pinch = { d: Math.abs(a.clientX - b.clientX) || 1, z: zoom }; return; }
-  if (fingers.size > 1) return;
-  if (!side && !(y > L.stripY && y < L.gogoY + L.gogoH && x > L.lx && x < L.x1)) return;
-  const live = !!playing; if (live) stop();
-  const kind = side ? (x >= L.x0 - 24 ? "song" : "ruler") : y < L.laneY ? "strip" : "lane";
-  drag = { id: e.pointerId, live, kind, x, y, w: view, moved: false, v: 0, lx: x, ly: y, t: e.timeStamp };
-  if (kind === "song") songTo(y);
+  e.preventDefault(); A.wake(); $("pop").hidden = true; closeAsk();
+  const { x, y } = pt(e); try { cv.setPointerCapture(e.pointerId); } catch (_) { } fingers.set(e.pointerId, { x, y });
+  if (fingers.size === 2 && drag && drag.kind !== "song" && drag.kind !== "tail") {
+    const [a, b] = [...fingers.values()]; letGo(); drag = null; pinch = { d: Math.abs(a.x - b.x) || 1, z: zoom }; aim = null; return;
+  }
+  if (fingers.size > 1 || y < L.topH) return;
+  const live = !!playing, song = y >= L.songY - 4, lane = y >= L.laneY && y < L.gogoY;
+  if (live) stop();
+  const w = view + (x - L.nx) / ppw(), tail = lane && !live && tailAt(x), bal = lane && !live && !tail && inBalloon(w);
+  if (tail && blocked(tail.type)) return;
+  drag = { id: e.pointerId, live, lane, kind: song ? "song" : tail ? "tail" : "view", n: tail, base: doc, x, w: view, y, moved: false, v: 0, lx: x, t: e.timeStamp, t0: performance.now() };
+  if (song) return songTo(x);
+  if (bal && bal.end) { const d = drag; d.hold = setTimeout(() => { d.hold = 0; d.held = true; ring = null; askCount(bal); wake(); }, HOLD); ring = { w: bal.w, k: 0 }; wake(); }
 });
-const songTo = y => { const w = (L.colH - 4 - y) / (L.colH - 8) * songW(); go(snap(T.barAtW(c, Math.max(0, w)), 0), true); };
+function letGo() { if (drag && drag.hold) { clearTimeout(drag.hold); drag.hold = 0; } ring = null; }
 cv.addEventListener("pointermove", e => {
   if (!fingers.has(e.pointerId)) return; const q = pt(e); fingers.set(e.pointerId, q);
-  if (pinch) { const [a, b] = [...fingers.values()]; if (b) { zoom = Math.max(.35, Math.min(8, pinch.z * Math.abs(a.clientX - b.clientX) / pinch.d)); wake(); } return; }
-  if (!drag || e.pointerId !== drag.id) return;
-  if (drag.kind === "song") return songTo(q.clientY);
-  const dx = q.clientX - drag.x, dy = q.clientY - drag.y;
-  if (!drag.moved && Math.hypot(dx, dy) < 7) return; drag.moved = true;
-  const s = drag.kind === "ruler" ? 1 / BAR : -1 / (drag.kind === "strip" ? ppw * .25 : ppw), ruler = drag.kind === "ruler";
-  const dt = Math.max(1, e.timeStamp - drag.t) / 1000, step1 = (ruler ? q.clientY - drag.ly : q.clientX - drag.lx) * s;
-  drag.v = drag.v * .6 + step1 / dt * .4; drag.lx = q.clientX; drag.ly = q.clientY; drag.t = e.timeStamp;
-  off = Math.max(0, drag.w + (ruler ? dy : dx) * s); const p = snapW(off); cur = p; wake();
+  if (pinch) { const [a, b] = [...fingers.values()]; if (b) { zoom = Math.max(.35, Math.min(8, pinch.z * Math.abs(a.x - b.x) / pinch.d)); wake(); } return; }
+  const d = drag; if (!d || e.pointerId !== d.id || d.held) return;
+  if (d.kind === "song") return songTo(q.x);
+  if (!d.moved && Math.hypot(q.x - d.x, q.y - d.y) < 7) return;
+  if (!d.moved) { d.moved = true; letGo(); aim = null; }
+  if (d.kind === "tail") {
+    const to = endAt(d.n, d.n.end.w + (q.x - d.x) / ppw()); if (!to) return;
+    const w = wOf(to), n = c.notes.find(z => Math.abs(z.w - d.n.w) < 1e-9 && z.end);
+    if (n && Math.abs(n.end.w - w) > 1e-9) { doc = T.moveEnd(doc, c, n, to); c = T.compile(doc, c.bars.length); wake(); }
+    return;
+  }
+  const dt = Math.max(1, e.timeStamp - d.t) / 1000; d.v = d.v * .6 + (d.lx - q.x) / ppw() / dt * .4; d.lx = q.x; d.t = e.timeStamp;
+  view = Math.max(0, d.w - (q.x - d.x) / ppw()); room(at(view).bi + Math.ceil(L.W / ppw())); wake();
 });
 const lift = e => {
   if (!fingers.delete(e.pointerId)) return;
-  if (pinch) { if (fingers.size < 2) { pinch = null; drag = null; } return; }
-  if (!drag || drag.id !== e.pointerId) return;
-  const d = drag; drag = null;
-  if (d.kind === "song") return;
-  if (!d.moved && tap && d.kind === "lane" && d.y < L.laneY + L.laneH) { if (!d.live && e.type === "pointerup") tapAt(d.x); return; }
-  if (!d.moved) { if (d.kind === "ruler") go(snap(T.barAtW(c, Math.max(0, view + (L.laneY + L.laneH / 2 - d.y) / BAR)), 0)); else go(snapW(view + (d.x - (d.kind === "strip" ? L.cx : vx)) / (d.kind === "strip" ? ppw * .25 : ppw))); return; }
-  const fling = e.timeStamp - d.t < 60 && Math.abs(d.v) > .4 ? d.v * .22 : 0;   // 弾いたら少し先まで
-  const p = snapW(off + fling); off = null; go(p);
+  if (pinch) { if (fingers.size < 2) { pinch = null; go(view); } return; }
+  const d = drag; if (!d || d.id !== e.pointerId) return;
+  letGo(); drag = null; wake();
+  if (d.kind === "song" || d.held) return;
+  if (d.kind === "tail" && d.moved) { const now = doc; doc = d.base; if (now !== doc) commit(now); return; }
+  if (d.moved) return go(view + (e.timeStamp - d.t < 60 && Math.abs(d.v) > .4 ? d.v * .22 : 0));   // 弾いたら少し先まで
+  if (d.live || e.type !== "pointerup") return;
+  if (d.lane) tapAt(d.x); else if (d.y < L.laneY) { const w = view + (d.x - L.nx) / ppw(); if (w >= 0) { aim = c.bars[T.barAtW(c, w)].w; wake(); } }
 };
 cv.addEventListener("pointerup", lift); cv.addEventListener("pointercancel", lift);
 for (const n of ["gesturestart", "contextmenu", "dblclick"]) document.addEventListener(n, e => e.preventDefault());
@@ -350,22 +334,33 @@ document.addEventListener("touchmove", e => { if (!e.target.closest("#card")) e.
 for (const n of ["touchend", "click"]) document.addEventListener(n, () => A.wake(), { passive: true });
 
 /* ---- 札と窓 ---- */
-function pop(list, now, f) {
-  const el = $("pop"); if (!el.hidden) { el.hidden = true; return; }
-  el.textContent = "";
+function pop(side, list, now, f) {
+  const el = $("pop"); if (!el.hidden && el.className === side) { el.hidden = true; return; }
+  el.textContent = ""; el.className = side;
   for (const [v, s] of list) { const b = document.createElement("button"); b.textContent = s; if (v === now) b.className = "on"; b.addEventListener("click", () => { el.hidden = true; f(v); }); el.append(b); }
   el.hidden = false;
 }
 const setGrid = v => { grid = v; $("grid").textContent = "1/" + v; wake(); };
-$("grid").onclick = () => pop(GRIDS.map(v => [v, "1/" + v]), grid, setGrid);
-$("rate").onclick = () => pop(RATES.map(v => [v, "×" + v.toFixed(2).replace(/0$/, "")]), rate, v => { if (playing) stop(); rate = v; $("rate").textContent = "×" + v.toFixed(2).replace(/0$/, ""); });
+$("grid").onclick = () => pop("up", GRIDS.map(v => [v, "1/" + v]), grid, setGrid);
+$("rate").onclick = () => pop("down", RATES.map(v => [v, "×" + v.toFixed(2).replace(/0$/, "")]), rate, setRate);
+function closeAsk() { $("ask").hidden = true; }
+function ask(v, f) {
+  $("ask").innerHTML = `<button data-d="-1">−</button><input type="text" inputmode="numeric" maxlength="4"><button data-d="1">＋</button><button data-x>やめる</button><button class="pri">OK</button>`;
+  const i = $("ask").querySelector("input"); i.value = v; $("ask").hidden = false;
+  const num = () => Math.max(1, Math.min(9999, parseInt(i.value.normalize("NFKC"), 10) || v));
+  const ok = () => { i.blur(); closeAsk(); if (num() !== v) f(num()); };
+  $("ask").querySelectorAll("[data-d]").forEach(b => { b.onclick = () => { i.value = Math.max(1, num() + +b.dataset.d); }; });
+  $("ask").querySelector("[data-x]").onclick = () => { i.blur(); closeAsk(); }; $("ask").querySelector(".pri").onclick = ok;
+  i.onkeydown = e => { e.stopPropagation(); if (e.key === "Enter") ok(); };
+}
 let tt = 0;
 function toast(s) { $("toast").textContent = s; $("toast").classList.add("on"); clearTimeout(tt); tt = setTimeout(() => $("toast").classList.remove("on"), 2600); }
+const store = (k, v) => { try { localStorage.setItem("neotja-web-" + k, v); } catch (_) { } };
 
 let course = 0;
 function open(text, k = 0) {
   const d = T.parse(text, k); if (!d) { toast("#START が見つかりません"); return false; }
-  if (playing) stop(); course = k; undo = []; redo = []; pending = null; doc = d; c = T.compile(doc, 40); cur = { bi: 0, a: 0, b: slots(0) }; view = 0; off = null; buttons(); keep(); wake(); return true;
+  if (playing) stop(); course = k; undo = []; redo = []; doc = d; c = T.compile(doc, 40); view = 0; aim = null; buttons(); keep(); wake(); return true;
 }
 const esc = s => s.replace(/[&<>"]/g, x => `&#${x.charCodeAt(0)};`);
 function sheet(html) { $("card").innerHTML = html; $("sheet").hidden = false; }
@@ -374,38 +369,34 @@ $("menu").onclick = () => {
   if (playing) stop();
   const text = T.build(doc), list = T.courses(text);
   sheet(`<h2>${esc(c.title || "無題")}</h2>
-    <label class="b pri">譜面・音源を開く<input type="file" id="fOpen" multiple></label>
+    <label class="b pri">開く<input type="file" id="fOpen" multiple></label>
     ${list.length > 1 ? list.map((x, i) => `<button class="b${i === course ? " on" : ""}" data-k="${i}">${esc(x.name)} ★${esc(x.level)}</button>`).join("") : ""}
-    <button class="b${tap ? " on" : ""}" id="fTap">タップで音符を置く</button>
-    <button class="b${step ? " on" : ""}" id="fStep"${tap ? " hidden" : ""}>置いたら次へ進む</button>
     <button class="b" id="fNew">新しい譜面</button>`);
   $("fOpen").onchange = e => files([...e.target.files]);
   $("card").querySelectorAll("[data-k]").forEach(b => { b.onclick = () => { open(text, +b.dataset.k); $("sheet").hidden = true; }; });
-  $("fStep").onclick = () => { step = !step; $("fStep").classList.toggle("on", step); };
-  $("fTap").onclick = () => { tap = !tap; pending = null; off = null; $("fTap").classList.toggle("on", tap); $("fStep").hidden = tap; buttons(); wake(); try { localStorage.setItem("neotja-web-tap", tap ? "1" : "0"); } catch (_) { } };
   $("fNew").onclick = () => { sheet(`<h2>今の譜面を消して、新しく作りますか？</h2><button class="b pri" id="yes">新しく作る</button><button class="b" id="no">やめる</button>`);
     $("yes").onclick = () => { open(BLANK); $("sheet").hidden = true; }; $("no").onclick = () => { $("sheet").hidden = true; }; };
 };
+const drop = () => { A.track.bytes = A.track.buf = A.track.peaks = null; };
 async function files(list) {
   $("sheet").hidden = true;
   const tja = list.find(f => /\.tja$/i.test(f.name)), snd = list.find(f => f !== tja && (/^audio\//.test(f.type) || /\.(ogg|mp3|wav|m4a|aac|flac|opus)$/i.test(f.name)));
   if (!tja && !snd) return toast("譜面（.tja）か音源を選んでください");
-  if (tja && open(T.decode(await tja.arrayBuffer())) && !snd) { A.track.bytes = A.track.buf = null; toast(c.wave ? `音源は「${c.wave}」です` : "譜面を開きました"); }
-  if (snd) { toast("音源を読み込んでいます"); try { await A.load(await snd.arrayBuffer(), snd.name); toast(snd.name); } catch (_) { A.track.bytes = A.track.buf = null; toast("この音源は読めませんでした"); } }
+  if (tja && open(T.decode(await tja.arrayBuffer())) && !snd) { drop(); toast(c.wave ? `音源は「${c.wave}」です` : "譜面を開きました"); }
+  if (snd) { toast("音源を読み込んでいます"); try { await A.load(await snd.arrayBuffer(), snd.name); toast(snd.name); } catch (_) { drop(); toast("この音源は読めませんでした"); } wake(); }
 }
 
 /* PC で試すとき用 */
 addEventListener("keydown", e => {
-  if (!$("sheet").hidden || e.ctrlKey && !/^[zy]$/i.test(e.key)) return;
-  const k = e.key.toLowerCase();
-  const f = { f: () => hitKey("d"), j: () => hitKey("d"), d: () => hitKey("k"), k: () => hitKey("k"), arrowleft: () => move(-1), arrowright: () => move(1), " ": () => playing ? stop() : play(), delete: hitErase,
-    z: () => e.ctrlKey && back(undo, redo), y: () => e.ctrlKey && back(redo, undo) }[k];
-  if (f && !(e.repeat && !k.startsWith("arrow"))) { e.preventDefault(); f(); }
+  if (!$("sheet").hidden || !$("ask").hidden || e.ctrlKey && !/^[zy]$/i.test(e.key)) return;
+  const f = { arrowleft: () => go(Math.max(0, (aim ?? view) - 1 / grid)), arrowright: () => go((aim ?? view) + 1 / grid), " ": () => playing ? stop() : play(),
+    z: () => e.ctrlKey && back(undo, redo), y: () => e.ctrlKey && back(redo, undo) }[e.key.toLowerCase()];
+  if (f) { e.preventDefault(); f(); }
 });
 
-try { tap = localStorage.getItem("neotja-web-tap") !== "0"; } catch (_) { }
-let saved = null; try { saved = JSON.parse(localStorage.getItem("neotja-web")); } catch (_) { }
+let saved = null; try { auto = localStorage.getItem("neotja-web-auto") !== "0"; saved = JSON.parse(localStorage.getItem("neotja-web")); } catch (_) { }
+setAuto(auto);
 if (!saved || !open(saved.text, saved.course)) open(SAMPLE);
 new ResizeObserver(orient).observe(document.body); addEventListener("orientationchange", () => setTimeout(orient, 200)); orient();
 // 試験から中を見るための口
-window.neo = { get s() { return { doc, c, cur, view, vx, ppw, grid, playing, undo: undo.length, L, big, pending, tap, brush, off, turn, se: A.loaded() }; }, text: () => T.build(doc), open, setGrid, files };
+window.neo = { get s() { return { doc, c, view, aim, ppw: ppw(), grid, playing, undo: undo.length, L, brush, auto, rate, turn, se: A.loaded(), peaks: A.track.peaks && A.track.peaks.length }; }, text: () => T.build(doc), open, setGrid, files, draw };

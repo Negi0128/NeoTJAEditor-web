@@ -232,11 +232,11 @@ function solid(doc, c, bi) {
   return { doc: { ...doc, measures: ms, tail: [] }, mi: ms.length - 1 };
 }
 function setBalloons(doc, list) {
-  const pre = doc.pre.slice();
+  const pre = doc.pre.slice(), key = heads(doc).BALLOONNOR ? "BALLOONNOR" : "BALLOON", at = new RegExp(`^${key}:`, "i");
   let from = pre.length - 1;
   for (let i = pre.length - 2; i >= 0 && !/^#END\b/i.test(bare(pre[i])); i--) {
     from = i;
-    if (/^BALLOON:/i.test(bare(pre[i]))) { pre[i] = "BALLOON:" + list.join(","); return { ...doc, pre }; }
+    if (at.test(bare(pre[i]))) { pre[i] = key + ":" + list.join(","); return { ...doc, pre }; }
     if (/^COURSE:/i.test(bare(pre[i]))) break;
   }
   pre.splice(/^COURSE:/i.test(bare(pre[from])) ? from + 1 : pre.length - 1, 0, "BALLOON:" + list.join(","));
@@ -255,6 +255,18 @@ export function erase(doc, c, n) {
   }
   if (n.bi != null && !c.branched) doc = setBalloons(doc, c.balloons.filter((_, i) => i !== n.bi));
   return doc;
+}
+
+// 連打・風船の終わりだけを to へ動かす
+export function moveEnd(doc, c, n, to) {
+  const s = solid(put(doc, n.end.mi, n.end.i, n.end.N, "0"), c, to.bi);
+  return put(s.doc, s.mi, to.a, to.b, "8");
+}
+export function setCount(doc, c, n, count) {
+  const list = c.balloons.slice();
+  while (list.length <= n.bi) list.push(5);
+  list[n.bi] = count;
+  return setBalloons(doc, list);
 }
 
 const CH = { d: "1", k: "2", D: "3", K: "4", r: "5", R: "6", b: "7" };

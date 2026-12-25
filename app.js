@@ -656,8 +656,8 @@ $("menu").onclick = () => {
     ${list.length > 1 ? list.map((x, i) => `<button class="b${i === course ? " on" : ""}" data-k="${i}">${esc(x.name)} ★${esc(x.level)}</button>`).join("") : ""}
     <div class="two"><button class="b" id="fZip">zip で書き出す</button><button class="b" id="fTwo">tja と ogg で書き出す</button></div>
     <div class="tri"><button class="b" id="fBpm">BPM</button><button class="b" id="fMeter">拍子</button><button class="b" id="fOff">OFFSET</button></div>
-    <button class="b" id="fInfo">曲の情報</button>
-    <button class="b" id="fNew">新しい譜面</button>`);
+    <div class="two"><button class="b" id="fInfo">曲の情報</button><button class="b" id="fNew">新しい譜面</button></div>
+    <div class="two">${[["se", "TNDE の音"], ["free", "いわさんの音"]].map(([d, n]) => `<button class="b${A.setName() === d ? " on" : ""}" data-se="${d}">${n}</button>`).join("")}</div>`);
   const h = T.heads(doc), shut = f => () => { $("sheet").hidden = true; f(); };
   $("fBpm").onclick = shut(() => adjust("BPM", num(c.bpm0), KIND.BPMCHANGE, (d, x) => T.setHead(d, "BPM", x)));
   $("fOff").onclick = shut(() => adjust("OFFSET", num(c.offset), { sign: true, step: .01, fix: s => real(s) }, (d, x) => T.setHead(d, "OFFSET", x)));
@@ -677,6 +677,10 @@ $("menu").onclick = () => {
   $("fOpen").onchange = e => files([...e.target.files]);
   $("card").querySelectorAll("[data-k]").forEach(b => { b.onclick = () => { open(text, +b.dataset.k, fname); $("sheet").hidden = true; }; });
   $("fNew").onclick = fresh;
+  // 押すと切り替わり、その場で鳴る
+  $("card").querySelectorAll("[data-se]").forEach(b => { b.onclick = () => {
+    A.useSet(b.dataset.se); store("se", b.dataset.se); $("card").querySelectorAll("[data-se]").forEach(x => x.classList.toggle("on", x === b));
+    A.hush(); const t = A.wake().currentTime + .05; [..."d.k.ddk.dkdkddk"].forEach((k, i) => { if (k !== ".") A.hit(k, t + i * .11); }); }; });
 };
 /* ---- 新しい譜面 ---- */
 const COURSES = [["Easy", "かんたん"], ["Normal", "ふつう"], ["Hard", "むずかしい"], ["Oni", "おに"], ["Edit", "裏"]];
@@ -773,6 +777,7 @@ addEventListener("keydown", e => {
 
 let saved = null; try { auto = localStorage.getItem("neotja-web-auto") !== "0"; saved = JSON.parse(localStorage.getItem("neotja-web")); } catch (_) { }
 setAuto(auto);
+try { A.useSet(localStorage.getItem("neotja-web-se") || "se"); } catch (_) { }
 if (saved && open(saved.text, saved.course, saved.name || "")) restore(); else open(SAMPLE);
 new ResizeObserver(orient).observe(document.body); addEventListener("orientationchange", () => setTimeout(orient, 200)); orient();
 // 試験から中を見るための口

@@ -45,6 +45,7 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.2;stroke
 #ask b{align-self:center;font-size:14px;color:var(--dim);padding:0 4px;white-space:nowrap}#ask input.bad{border-color:var(--don)}
 .tri{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .f{display:grid;grid-template-columns:92px 1fr;align-items:center;font-size:13px;color:var(--dim)}.f input,.f select{height:44px;min-width:0;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--fg);font:600 16px system-ui;padding:0 12px;user-select:text;-webkit-user-select:text}
+#card.new{width:min(560px,86%);max-height:96%;padding:12px;gap:7px}#card.new .b{min-height:44px}#card.new .two{gap:7px 14px}#card.new .f{grid-template-columns:78px 1fr}#card.new .f input,#card.new .f select{height:42px}#card .b:disabled{opacity:.4}#nPick span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.4}
 .small #keys,.small #pal,.small #cmds,.small #pad,.small #edit{gap:4px}.small .side{width:50px}.small .cmd{font-size:8.5px}.small .cmd small{font-size:13px}
 #pad .tile{font-size:22px}.num>:not(#play):not(#pad){display:none}
 .play #keys>:not(#play):not(#pad),.play #undo,.play #redo{visibility:hidden}

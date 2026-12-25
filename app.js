@@ -1,6 +1,7 @@
 import * as T from "./tja.js";
 import * as A from "./audio.js";
 import * as K from "./keep.js";
+import { take } from "./take.js";
 import * as O from "./out.js";
 
 const $ = id => document.getElementById(id);
@@ -18,7 +19,6 @@ const CMDS = [["SCROLL", "SCROLL"], ["BPMCHANGE", "BPM<br>CHANGE"], ["MEASURE", 
 const ROWS = [["BPM", 27, "BPMCHANGE"], ["拍子", 27, "MEASURE"], ["", 55], ["SCROLL", 28, "SCROLL"], ["GOGO", 26, "GOGO"], ["小節線", 26, "BARLINE"], ["LYRIC", 28, "LYRIC"]];
 const FONT = '"Hiragino Sans","Yu Gothic UI",Meiryo,system-ui,sans-serif';
 
-const BLANK = "TITLE:新しい譜面\nSUBTITLE:--\nBPM:160\nWAVE:\nOFFSET:0\nDEMOSTART:0\n\nCOURSE:Oni\nLEVEL:10\nBALLOON:\n\n#START\n0,\n#END\n";
 const SAMPLE = "TITLE:サンプル\nBPM:170\nWAVE:\nOFFSET:0\n\nCOURSE:Oni\nLEVEL:9\nBALLOON:8\n\n#START\n1011201010202010,\n1011201022102020,\n1011201010222010,\n3000300040004000,\n#GOGOSTART\n#SCROLL 1.25\n1012102010121020,\n1012102012121212,\n#SCROLL 1\n101010202020,\n1000200030004000,\n#GOGOEND\n5000000000000008,\n7000000000080000,\n1000200010002000,\n3000000000000000,\n#END\n";
 
 let doc, c;                          // 譜面と、そこから出した時刻
@@ -646,7 +646,7 @@ function open(text, k = 0, name = "") {
   closeAsk(); if (playing) stop(); course = k; fname = name; undo = []; redo = []; sel.clear(); doc = d; c = T.compile(doc, 40); view = 0; aim = null; val.BPMCHANGE = num(c.bpm0); buttons(); keep(); wake(); return true;
 }
 const esc = s => s.replace(/[&<>"]/g, x => `&#${x.charCodeAt(0)};`);
-function sheet(html, up) { upright($("sheet"), up); $("card").innerHTML = html; $("sheet").hidden = false; }
+function sheet(html, up) { upright($("sheet"), up); $("card").className = ""; $("card").innerHTML = html; $("sheet").hidden = false; }
 $("sheet").addEventListener("click", e => { if (e.target === $("sheet")) $("sheet").hidden = true; });
 $("menu").onclick = () => {
   if (playing) stop();
@@ -664,21 +664,53 @@ $("menu").onclick = () => {
   $("fZip").onclick = () => output(true); $("fTwo").onclick = () => output(false);
   $("fMeter").onclick = shut(() => { const m = T.cmdAt(c, 0, "MEASURE"); ask(m ? m.value : "4/4", v => setMeter(0, v), { ...KIND.MEASURE, label: "拍子" }); });
   $("fInfo").onclick = () => {
-    const cs = [["Easy", "かんたん"], ["Normal", "ふつう"], ["Hard", "むずかしい"], ["Oni", "おに"], ["Edit", "裏"]], now = list[course] ? list[course].name : "おに";
+    const now = list[course] ? list[course].name : "おに";
     sheet(`<label class="f"><span>TITLE</span><input id="iT" value="${esc(h.TITLE || "")}"></label><label class="f"><span>SUBTITLE</span><input id="iS" value="${esc(h.SUBTITLE || "")}"></label>
-      <label class="f"><span>COURSE</span><select id="iC">${cs.map(([v, n]) => `<option value="${v}"${n === now ? " selected" : ""}>${n}</option>`).join("")}</select></label>
+      <label class="f"><span>COURSE</span><select id="iC">${COURSES.map(([v, n]) => `<option value="${v}"${n === now ? " selected" : ""}>${n}</option>`).join("")}</select></label>
       <label class="f"><span>LEVEL</span><input id="iL" inputmode="numeric" value="${esc(h.LEVEL || "")}"></label>
       <div class="two"><button class="b" id="no">やめる</button><button class="b pri" id="yes">OK</button></div>`, true);
     $("no").onclick = shut(() => { });
     $("yes").onclick = shut(() => { let d = doc; const one = s => s.replace(/[\r\n]/g, " ").trim();
-      for (const [k, v, was] of [["COURSE", $("iC").value, cs.find(x => x[1] === now)?.[0]], ["LEVEL", one($("iL").value.normalize("NFKC")), h.LEVEL || ""], ["SUBTITLE", one($("iS").value), h.SUBTITLE || ""], ["TITLE", one($("iT").value), h.TITLE || ""]]) if (v !== was) d = T.setHead(d, k, v);
+      for (const [k, v, was] of [["COURSE", $("iC").value, COURSES.find(x => x[1] === now)?.[0]], ["LEVEL", one($("iL").value.normalize("NFKC")), h.LEVEL || ""], ["SUBTITLE", one($("iS").value), h.SUBTITLE || ""], ["TITLE", one($("iT").value), h.TITLE || ""]]) if (v !== was) d = T.setHead(d, k, v);
       if (d !== doc) commit(d); });
   };
   $("fOpen").onchange = e => files([...e.target.files]);
   $("card").querySelectorAll("[data-k]").forEach(b => { b.onclick = () => { open(text, +b.dataset.k, fname); $("sheet").hidden = true; }; });
-  $("fNew").onclick = () => { sheet(`<h2>今の譜面を消して、新しく作りますか？</h2><button class="b pri" id="yes">新しく作る</button><button class="b" id="no">やめる</button>`);
-    $("yes").onclick = () => { open(BLANK); drop(); $("sheet").hidden = true; }; $("no").onclick = () => { $("sheet").hidden = true; }; };
+  $("fNew").onclick = fresh;
 };
+/* ---- 新しい譜面 ---- */
+const COURSES = [["Easy", "かんたん"], ["Normal", "ふつう"], ["Hard", "むずかしい"], ["Oni", "おに"], ["Edit", "裏"]];
+let job = 0;                        // 最後に選んだファイルの番号。前の変換は途中でやめる
+function fresh() {
+  const f = (k, id, v = "", more = "") => `<label class="f"><span>${k}</span><input id="${id}" value="${v}" autocomplete="off"${more}></label>`; let song = null;
+  sheet(`<label class="b pri" id="nPick"><span>動画か音源を選ぶ</span><input type="file" id="nFile" accept="video/*,audio/*,.ogg,.mp3,.wav,.m4a"></label>
+    ${f("TITLE", "iT")}${f("SUBTITLE", "iS")}
+    <div class="two"><label class="f"><span>COURSE</span><select id="iC">${COURSES.map(([v, n]) => `<option value="${v}"${v === "Oni" ? " selected" : ""}>${n}</option>`).join("")}</select></label>${f("LEVEL", "iL", 10, ' inputmode="numeric"')}
+    ${f("BPM", "iB", 160, ' inputmode="decimal"')}${f("OFFSET", "iO", 0)}</div>
+    <div class="two"><button class="b" id="no">やめる</button><button class="b" id="yes">今の譜面を消して作る</button></div>`, true);
+  $("card").classList.add("new");
+  const say = t => { $("nPick").firstElementChild.textContent = t; }, put = (id, v) => { const e = $(id); if (e.value === e.defaultValue) e.value = e.defaultValue = v; };   // 自分で打った欄は変えない
+  $("no").onclick = () => { job++; $("sheet").hidden = true; };
+  $("nFile").onchange = async e => {
+    const file = e.target.files[0], no = ++job, live = () => no === job; if (!file) return;
+    song = null; $("yes").disabled = true; say("音を取り出しています"); $("nPick").classList.remove("pri");
+    try {
+      const r = await take(file, p => live() && (say(`ogg に変換しています ${Math.floor(p * 100)}%`), true)); if (!live()) return;
+      song = r; say(file.name); const name = file.name.replace(/\.[^.]*$/, "");
+      if (!/^(IMG|VID|MOV|DSC|RPReplay|trim|image|video|[0-9a-f]{8}-)[\W_\d]*/i.test(name)) put("iT", name);
+      if (r.guess.bpm) put("iB", r.guess.bpm); if (r.guess.offset !== null) put("iO", num(r.guess.offset));
+    } catch (x) { if (!live()) return; console.warn(x); say("動画か音源を選ぶ"); $("nPick").classList.add("pri"); toast("このファイルからは音を取り出せませんでした"); }
+    $("yes").disabled = false;
+  };
+  $("yes").onclick = async () => {
+    const one = id => $(id).value.replace(/[\r\n]/g, " ").trim(), n = id => one(id).normalize("NFKC").replace(/[−ー]/g, "-"), bpm = real(n("iB"), x => x > 0), off = real(n("iO"));
+    if (!bpm || off === null) return toast(bpm ? "OFFSET は数字で入れてください" : "BPM は 0 より大きい数字で入れてください");
+    const title = one("iT") || "新しい譜面", name = O.safe(title) || "譜面", wave = song ? name + ".ogg" : "";
+    $("sheet").hidden = true; job++;
+    open(`TITLE:${title}\nSUBTITLE:${one("iS")}\nBPM:${bpm}\nWAVE:${wave}\nOFFSET:${off}\nDEMOSTART:0\n\nCOURSE:${$("iC").value}\nLEVEL:${n("iL")}\nBALLOON:\n\n#START\n0,\n#END\n`, 0, name);
+    if (song) await sound(song.bytes, wave); else drop();
+  };
+}
 /* ---- 書き出し ---- */
 const extOf = s => (s.match(/\.[A-Za-z0-9]+$/) || [""])[0].toLowerCase();
 // 出すファイル。音源の名前は譜面の WAVE に合わせ、種類が違うときは WAVE の方を直す
@@ -713,13 +745,15 @@ async function files(list) {
   const tja = list.find(f => /\.tja$/i.test(f.name)), snd = list.find(f => f !== tja && (/^audio\//.test(f.type) || /\.(ogg|mp3|wav|m4a|aac|flac|opus)$/i.test(f.name)));
   if (!tja && !snd) return toast("譜面（.tja）か音源を選んでください");
   if (tja && open(T.decode(await tja.arrayBuffer()), 0, tja.name.replace(/\.tja$/i, "")) && !snd) { drop(); toast(c.wave ? `音源は「${c.wave}」です` : "譜面を開きました"); }
-  if (snd) {
-    if (playing) stop(); drop(); const no = songNo; toast("音源を読み込んでいます");
-    try { const b = await snd.arrayBuffer(); if (no !== songNo || !await A.load(b, snd.name)) return; }
-    catch (_) { if (no === songNo) { drop(); toast("この音源は読めませんでした"); } return; }
-    toast(snd.name); wake();
-    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { }); await K.put(A.track.bytes, snd.name); } catch (_) { if (no === songNo) toast("空きが足りず、音源を端末に残せませんでした"); }
-  }
+  if (snd) await sound(snd, snd.name);
+}
+// 音源を読み、端末にも残す。src は ファイル か 中身
+async function sound(src, name) {
+  if (playing) stop(); drop(); const no = songNo; toast("音源を読み込んでいます");
+  try { const b = src.arrayBuffer ? await src.arrayBuffer() : src; if (no !== songNo || !await A.load(b, name)) return; }
+  catch (_) { if (no === songNo) { drop(); toast("この音源は読めませんでした"); } return; }
+  toast(name); wake();
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { }); await K.put(A.track.bytes, name); } catch (_) { if (no === songNo) toast("空きが足りず、音源を端末に残せませんでした"); }
 }
 // 前に開いていた曲の音源を戻す
 async function restore() {

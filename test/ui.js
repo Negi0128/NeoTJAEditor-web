@@ -131,3 +131,12 @@ export async function kept(n) {
   if (n === 2) { neo.files([new File([new Uint8Array(9)], "bad.wav")]); await neo.files([new File(["TITLE:別\nBPM:120\nCOURSE:Oni\n#START\n1,\n#END\n"], "b.tja")]); await wait(100); o.after = neo.s.track; }
   return o;
 }
+// 新規作成。file は test/tmp に置いた動画など
+export async function fresh(file) {
+  const o = {}, set = (id, v) => { $(id).value = v; }, pick = async (b, n) => { const d = new DataTransfer(); d.items.add(new File([b], n)); $("nFile").files = d.files; $("nFile").dispatchEvent(new Event("change")); };
+  const b = await (await fetch("/test/tmp/" + file)).arrayBuffer(), done = async () => { for (let i = 0; i < 80 && $("yes").disabled; i++) await wait(100); };
+  $("menu").click(); $("fNew").click(); o.fit = [$("card").scrollHeight, $("card").clientHeight]; pick(b, file); await wait(50); o.busy = $("yes").disabled; await done(); o.auto = ["iT", "iB", "iO"].map(i => $(i).value); o.label = $("nPick").textContent;
+  set("iT", "テスト曲/1"); set("iB", "１８０．５"); pick(b, "IMG_1.mov"); await done(); o.mine = ["iT", "iB", "iO"].map(i => $(i).value);
+  set("iB", "0"); $("yes").click(); o.bad = !$("sheet").hidden; set("iB", "１８０．５"); set("iL", "9"); $("yes").click(); await wait(700); o.text = neo.text(); o.track = neo.s.track; o.peaks = neo.s.peaks; o.names = neo.pack().list.map(f => f.name);
+  await tap(.25); o.place = body(); $("menu").click(); $("fNew").click(); pick(new Uint8Array(50), "x.mp4"); await wait(400); o.fail = [$("toast").textContent, $("yes").disabled]; pick(b, file); await wait(100); $("no").click(); await wait(1500); o.kept = [neo.text() === o.text.replace("0,", o.place), neo.s.track]; return o;
+}

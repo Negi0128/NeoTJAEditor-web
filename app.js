@@ -1,5 +1,6 @@
 import * as T from "./tja.js";
 import * as A from "./audio.js";
+import * as O from "./out.js";
 
 const $ = id => document.getElementById(id);
 const cv = $("cv"), g = cv.getContext("2d");
@@ -46,7 +47,7 @@ function go(w, jump) { aim = wOf(snapW(w)); if (jump) view = aim; wake(); }
 function commit(d) { undo.push(doc); if (undo.length > 300) undo.shift(); redo = []; use(d); }
 function use(d) { doc = d; c = T.compile(doc, at(view).bi + 40); keep(); buttons(); wake(); }
 let keepT = 0;
-function keep() { clearTimeout(keepT); keepT = setTimeout(() => { try { localStorage.setItem("neotja-web", JSON.stringify({ text: T.build(doc), course })); } catch (_) { } }, 400); }
+function keep() { clearTimeout(keepT); keepT = setTimeout(() => { try { localStorage.setItem("neotja-web", JSON.stringify({ text: T.build(doc), course, name: fname })); } catch (_) { } }, 400); }
 function back(from, to) { closeAsk(); if (playing) stop(); if (!from.length) return; sel.clear(); to.push(doc); use(from.pop()); }
 
 const nextOf = w => c.notes.find(n => n.w > w + 1e-9);
@@ -635,10 +636,10 @@ let tt = 0;
 function toast(s) { $("toast").textContent = s; $("toast").classList.add("on"); clearTimeout(tt); tt = setTimeout(() => $("toast").classList.remove("on"), 2600); }
 const store = (k, v) => { try { localStorage.setItem("neotja-web-" + k, v); } catch (_) { } };
 
-let course = 0;
-function open(text, k = 0) {
+let course = 0, fname = "";         // fname: 開いた譜面のファイル名(拡張子なし)
+function open(text, k = 0, name = "") {
   const d = T.parse(text, k); if (!d) { toast("#START が見つかりません"); return false; }
-  closeAsk(); if (playing) stop(); course = k; undo = []; redo = []; sel.clear(); doc = d; c = T.compile(doc, 40); view = 0; aim = null; val.BPMCHANGE = num(c.bpm0); buttons(); keep(); wake(); return true;
+  closeAsk(); if (playing) stop(); course = k; fname = name; undo = []; redo = []; sel.clear(); doc = d; c = T.compile(doc, 40); view = 0; aim = null; val.BPMCHANGE = num(c.bpm0); buttons(); keep(); wake(); return true;
 }
 const esc = s => s.replace(/[&<>"]/g, x => `&#${x.charCodeAt(0)};`);
 function sheet(html, up) { upright($("sheet"), up); $("card").innerHTML = html; $("sheet").hidden = false; }
@@ -649,12 +650,14 @@ $("menu").onclick = () => {
   sheet(`<h2>${esc(c.title || "無題")}</h2>
     <label class="b pri">開く<input type="file" id="fOpen" multiple></label>
     ${list.length > 1 ? list.map((x, i) => `<button class="b${i === course ? " on" : ""}" data-k="${i}">${esc(x.name)} ★${esc(x.level)}</button>`).join("") : ""}
+    <div class="two"><button class="b" id="fZip">zip で書き出す</button><button class="b" id="fTwo">tja と ogg で書き出す</button></div>
     <div class="tri"><button class="b" id="fBpm">BPM</button><button class="b" id="fMeter">拍子</button><button class="b" id="fOff">OFFSET</button></div>
     <button class="b" id="fInfo">曲の情報</button>
     <button class="b" id="fNew">新しい譜面</button>`);
   const h = T.heads(doc), shut = f => () => { $("sheet").hidden = true; f(); };
   $("fBpm").onclick = shut(() => adjust("BPM", num(c.bpm0), KIND.BPMCHANGE, (d, x) => T.setHead(d, "BPM", x)));
   $("fOff").onclick = shut(() => adjust("OFFSET", num(c.offset), { sign: true, step: .01, fix: s => real(s) }, (d, x) => T.setHead(d, "OFFSET", x)));
+  $("fZip").onclick = () => output(true); $("fTwo").onclick = () => output(false);
   $("fMeter").onclick = shut(() => { const m = T.cmdAt(c, 0, "MEASURE"); ask(m ? m.value : "4/4", v => setMeter(0, v), { ...KIND.MEASURE, label: "拍子" }); });
   $("fInfo").onclick = () => {
     const cs = [["Easy", "かんたん"], ["Normal", "ふつう"], ["Hard", "むずかしい"], ["Oni", "おに"], ["Edit", "裏"]], now = list[course] ? list[course].name : "おに";
@@ -668,16 +671,43 @@ $("menu").onclick = () => {
       if (d !== doc) commit(d); });
   };
   $("fOpen").onchange = e => files([...e.target.files]);
-  $("card").querySelectorAll("[data-k]").forEach(b => { b.onclick = () => { open(text, +b.dataset.k); $("sheet").hidden = true; }; });
+  $("card").querySelectorAll("[data-k]").forEach(b => { b.onclick = () => { open(text, +b.dataset.k, fname); $("sheet").hidden = true; }; });
   $("fNew").onclick = () => { sheet(`<h2>今の譜面を消して、新しく作りますか？</h2><button class="b pri" id="yes">新しく作る</button><button class="b" id="no">やめる</button>`);
     $("yes").onclick = () => { open(BLANK); $("sheet").hidden = true; }; $("no").onclick = () => { $("sheet").hidden = true; }; };
 };
+/* ---- 書き出し ---- */
+const extOf = s => (s.match(/\.[A-Za-z0-9]+$/) || [""])[0].toLowerCase();
+// 出すファイル。音源の名前は譜面の WAVE に合わせ、種類が違うときは WAVE の方を直す
+function pack() {
+  const name = O.safe(fname || c.title) || "譜面", list = []; let d = doc;
+  if (A.track.bytes) {
+    const ext = extOf(A.track.name), keep = c.wave && extOf(c.wave) === ext && O.safe(c.wave) === c.wave, wave = keep ? c.wave : O.safe(A.track.name) || name + ext;
+    if (wave !== c.wave) d = T.setHead(d, "WAVE", wave);
+    list.push({ name: wave, bytes: new Uint8Array(A.track.bytes) });
+  }
+  const e = O.encode(T.build(d).replace(/\r?\n/g, "\r\n")); list.unshift({ name: name + ".tja", bytes: e.bytes });
+  return { name, list, bad: e.bad };
+}
+function save(blob, name) { const a = document.createElement("a"), u = URL.createObjectURL(blob); a.href = u; a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); }
+// 共有の窓が使えれば(https のとき)そこから「ファイルに保存」、だめならダウンロード
+async function hand(files) {
+  if (matchMedia("(pointer:coarse)").matches && navigator.canShare && navigator.canShare({ files })) try { await navigator.share({ files }); return; } catch (e) { if (e.name === "AbortError") return; }
+  for (const f of files) save(f, f.name);
+}
+function output(asZip) {
+  const p = pack(), note = [p.list.length < 2 ? "音源を読み込んでいないので、譜面だけです" : "", p.bad.length ? `Shift_JIS に無い字（${p.bad.slice(0, 5).join(" ")}）があるので、譜面は UTF-8 で保存します` : ""].filter(Boolean);
+  const files = asZip ? [new File([O.zip(p.list)], p.name + ".zip", { type: "application/zip" })] : p.list.map(f => new File([f.bytes], f.name, { type: "application/octet-stream" }));
+  if (files.length === 1 && !note.length) { $("sheet").hidden = true; return hand(files); }
+  // 2つ続けて保存すると iPhone が片方を落とすことがあるので、1つずつ押してもらう
+  sheet(note.map(t => `<p>${esc(t)}</p>`).join("") + files.map((f, i) => `<button class="b pri" data-f="${i}">${esc(f.name)}</button>`).join("") + `<button class="b" id="no">閉じる</button>`);
+  $("card").querySelectorAll("[data-f]").forEach(b => { b.onclick = () => hand([files[b.dataset.f]]); }); $("no").onclick = () => { $("sheet").hidden = true; };
+}
 const drop = () => { A.track.bytes = A.track.buf = A.track.peaks = null; };
 async function files(list) {
   $("sheet").hidden = true;
   const tja = list.find(f => /\.tja$/i.test(f.name)), snd = list.find(f => f !== tja && (/^audio\//.test(f.type) || /\.(ogg|mp3|wav|m4a|aac|flac|opus)$/i.test(f.name)));
   if (!tja && !snd) return toast("譜面（.tja）か音源を選んでください");
-  if (tja && open(T.decode(await tja.arrayBuffer())) && !snd) { drop(); toast(c.wave ? `音源は「${c.wave}」です` : "譜面を開きました"); }
+  if (tja && open(T.decode(await tja.arrayBuffer()), 0, tja.name.replace(/\.tja$/i, "")) && !snd) { drop(); toast(c.wave ? `音源は「${c.wave}」です` : "譜面を開きました"); }
   if (snd) { toast("音源を読み込んでいます"); try { await A.load(await snd.arrayBuffer(), snd.name); toast(snd.name); } catch (_) { drop(); toast("この音源は読めませんでした"); } wake(); }
 }
 
@@ -692,7 +722,7 @@ addEventListener("keydown", e => {
 
 let saved = null; try { auto = localStorage.getItem("neotja-web-auto") !== "0"; saved = JSON.parse(localStorage.getItem("neotja-web")); } catch (_) { }
 setAuto(auto);
-if (!saved || !open(saved.text, saved.course)) open(SAMPLE);
+if (!saved || !open(saved.text, saved.course, saved.name || "")) open(SAMPLE);
 new ResizeObserver(orient).observe(document.body); addEventListener("orientationchange", () => setTimeout(orient, 200)); orient();
 // 試験から中を見るための口
-window.neo = { get s() { return { doc, c, view, aim, ppw: ppw(), grid, playing, undo: undo.length, L, brush, auto, rate, turn, mode, pen, val, chips, song: songBox(), selOn, sel: [...sel], clip: clip && clip.items.length, se: A.loaded(), peaks: A.track.peaks && A.track.peaks.length }; }, text: () => T.build(doc), open, setGrid, files, draw };
+window.neo = { get s() { return { doc, c, view, aim, ppw: ppw(), grid, playing, undo: undo.length, L, brush, auto, rate, turn, mode, pen, val, chips, song: songBox(), selOn, sel: [...sel], clip: clip && clip.items.length, se: A.loaded(), peaks: A.track.peaks && A.track.peaks.length }; }, text: () => T.build(doc), open, setGrid, files, draw, pack };

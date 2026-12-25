@@ -111,3 +111,16 @@ export async function pick() {
   go(-.05, rows[0].y + 5, "pointerdown"); for (let i = 1; i <= 5; i++) go(.9 * i / 5, rows[6].y, "pointermove"); go(.9, rows[6].y, "pointerup"); o.rows = n();
   await drag(.5, .75, rowY("SCROLL")); o.cmdMove = full(); btn("eNone"); await tap(.95, neo.s.L.topH + 8); await tap(1.05, neo.s.L.topH + 8); await wait(700); await tap(1.5, rowY("GOGO")); o.band = n(); btn("eCopy"); await tap(2.05, neo.s.L.topH + 8); await wait(700); btn("ePaste"); o.cmdPaste = full(); btn("sel"); return o;
 }
+// 書き出し: 保存に渡る中身を横取りして見る
+export async function out() {
+  const o = {}, got = [], click = HTMLAnchorElement.prototype.click, url = URL.createObjectURL; let last; URL.createObjectURL = b => (last = b, url.call(URL, b)); HTMLAnchorElement.prototype.click = function () { got.push([this.download, last]); };
+  const wav = new Uint8Array(44 + 4000), v = new DataView(wav.buffer); [["RIFF", 0], ["WAVEfmt ", 8], ["data", 36]].forEach(([s, p]) => [...s].forEach((c, i) => v.setUint8(p + i, c.charCodeAt(0)))); v.setUint32(4, 4036, true); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 8000, true); v.setUint32(28, 16000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); v.setUint32(40, 4000, true);
+  const take = async f => { got.length = 0; f(); await wait(30); return Promise.all(got.map(async ([n, b]) => [n, new Uint8Array(await b.arrayBuffer())])); }, sj = b => new TextDecoder("shift_jis").decode(b);
+  const zip = () => { $("menu").click(); $("fZip").click(); }, two = () => { $("menu").click(); $("fTwo").click(); };
+  const load = async (tja, name, snd) => { await neo.files([new File([tja], name), ...snd ? [new File([wav], snd)] : []]); await wait(150); };
+  await load("TITLE:テスト〜\nBPM:120\nWAVE:曲.wav\nCOURSE:Oni\n#START\n1,\n#END\n", "ファイル名.tja", "download-1.wav");
+  let z = await take(zip); const raw = new TextDecoder("latin1").decode(z[0][1]); o.zip = [z.length, z[0][0], raw.slice(0, 4), z[0][1].length]; o.names = neo.pack().list.map(f => f.name); o.crlf = sj(neo.pack().list[0].bytes);
+  two(); o.cards = [...$("card").querySelectorAll("[data-f]")].map(b => b.textContent); z = await take(() => $("card").querySelectorAll("[data-f]").forEach(b => b.click())); o.two = z.map(([n, b]) => [n, b.length]); o.same = z[1][1].every((x, i) => x === wav[i]); $("no").click();
+  await load("TITLE:t\nBPM:120\nWAVE:a.ogg\nCOURSE:Oni\n#START\n1,\n#END\n", "a.tja", "b.wav"); o.wave = [neo.pack().list.map(f => f.name), sj(neo.pack().list[0].bytes).match(/WAVE:.*/)[0].trim()];
+  await load("TITLE:t😀\nBPM:120\nCOURSE:Oni\n#START\n1,\n#END\n", "e/moji?.tja"); zip(); o.note = [...$("card").querySelectorAll("p")].map(p => p.textContent); o.bom = [...neo.pack().list[0].bytes.slice(0, 3)]; await wait(50); return o;
+}

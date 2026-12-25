@@ -22,6 +22,7 @@ const SAMPLE = "TITLE:サンプル\nBPM:170\nWAVE:\nOFFSET:0\n\nCOURSE:Oni\nLEVE
 let doc, c;                          // 譜面と、そこから出した時刻
 let view = 0, aim = null;            // 赤い線の所(4/4 の1小節 = 1)と、そこへ寄っていく先
 let grid = 16, rate = 1, zoom = 1, auto = true, brush = "d", playing = null;
+let selOn = false, sel = new Set(), clip = null;   // 選択中か、選んだもの(名前@位置)、写し
 let mode = "note", pen = "SCROLL", val = { SCROLL: "1", BPMCHANGE: "120", MEASURE: "4/4" }, chips = [];
 let undo = [], redo = [], L = {};
 const PPW = 544;                     // 1小節の幅。刻みを変えても変えない
@@ -46,7 +47,7 @@ function commit(d) { undo.push(doc); if (undo.length > 300) undo.shift(); redo =
 function use(d) { doc = d; c = T.compile(doc, at(view).bi + 40); keep(); buttons(); wake(); }
 let keepT = 0;
 function keep() { clearTimeout(keepT); keepT = setTimeout(() => { try { localStorage.setItem("neotja-web", JSON.stringify({ text: T.build(doc), course })); } catch (_) { } }, 400); }
-function back(from, to) { closeAsk(); if (playing) stop(); if (!from.length) return; to.push(doc); use(from.pop()); }
+function back(from, to) { closeAsk(); if (playing) stop(); if (!from.length) return; sel.clear(); to.push(doc); use(from.pop()); }
 
 const nextOf = w => c.notes.find(n => n.w > w + 1e-9);
 const blocked = t => t === "b" && c.branched && (toast("分岐のある譜面の風船は、まだ直せません"), true);
@@ -122,8 +123,51 @@ function tapCmd(x, y) {
   if (old) commit(T.eraseCmd(doc, old)); else addCmd(p, pen);
 }
 function setMode(m) {
-  if (m === mode) return; mode = m; closeAsk(); $("pal").hidden = m !== "note"; $("cmds").hidden = m !== "cmd"; $("app").classList.toggle("play", m === "play");
+  if (m === mode) return; if (selOn) setSel(false); mode = m; closeAsk(); $("pal").hidden = m !== "note"; $("cmds").hidden = m !== "cmd"; $("app").classList.toggle("play", m === "play");
   document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.m === m)); wake();
+}
+
+/* ---- 選択。音符編集では音符、命令編集では命令(拍子は小節の形そのものなので選ばない) ---- */
+const keyOf = z => (z.name || "") + "@" + z.w.toFixed(7);
+const things = () => mode === "cmd" ? c.cmds.filter(x => x.name !== "MEASURE") : c.notes;
+const chosen = () => sel.size ? things().filter(z => sel.has(keyOf(z))) : [];
+const kindOf = x => x.name.startsWith("GOGO") ? "GOGO" : x.name.startsWith("BAR") ? "BARLINE" : x.name;
+const split = list => mode === "cmd" ? [[], list] : [list, []];
+function setSel(v) { selOn = v; sel.clear(); if (v) { closeAsk(); if (playing) stop(); } $("sel").classList.toggle("on", v); $("edit").hidden = !v; $("keys").classList.toggle("pick", v); buttons(); wake(); }
+// 押した所にあるもの。帯の途中なら両端
+function under(x, y) {
+  const w = view + (x - L.nx) / ppw(), near = (list, d) => { let hit = null; d /= ppw(); for (const z of list) if (Math.abs(z.w - w) < d) { d = Math.abs(z.w - w); hit = z; } return hit ? [hit] : []; };
+  if (mode === "note") { const n = near(c.notes, 24); return n.length ? n : c.notes.filter(z => z.end && w > z.w && w < z.end.w); }
+  const chip = chips.find(z => x >= z.x - 4 && x < (z.end || z.x + Math.max(z.w, 24)) && y >= z.y && y < z.y + z.h); if (chip) return chip.cmd.name === "MEASURE" ? [] : [chip.cmd];
+  const row = L.rows.find(z => y >= z.y && y < z.y + z.h); if (!row || row.kind !== "GOGO" && row.kind !== "BARLINE") return [];
+  const all = c.cmds.filter(z => kindOf(z) === row.kind), one = near(all, 16); if (one.length) return one;
+  const band = (row.kind === "GOGO" ? c.gogos : c.hides).find(z => w >= z.w0 && w <= z.w1);
+  return band ? all.filter(z => Math.abs(z.w - band.w0) < 1e-9 || Math.abs(z.w - band.w1) < 1e-9) : [];
+}
+function toggle(list) { const on = list.every(z => sel.has(keyOf(z))); for (const z of list) on ? sel.delete(keyOf(z)) : sel.add(keyOf(z)); buttons(); wake(); }
+const first = items => items.reduce((m, x) => T.less(x.p, m) ? x.p : m, items[0].p);
+const mark = items => { sel = new Set(items.map(x => keyOf({ name: x.name, w: T.wide(x.p) }))); };
+function copy() { const list = chosen(); if (list.length) { const it = T.pick(doc, c, ...split(list)); clip = { mode, items: T.shift(it, T.minus(T.zero, first(it))) }; } buttons(); return list.length; }
+function drop2() { const list = chosen(); if (!list.length) return; const d = T.transplant(doc, c, ...split(list), []); if (typeof d === "string") return toast(d); sel.clear(); commit(d); }
+function paste() {                        // 先頭が赤い線の所に来る
+  if (!clip || clip.mode !== mode) return;
+  const p = snapW(aim ?? view), items = T.shift(clip.items, T.place0(c, p)), d = T.transplant(doc, c, [], [], items);
+  if (typeof d === "string") return toast(d); mark(items); commit(d);
+}
+// 指の動きに合わせて: 範囲で選ぶ / 選んだものを動かす
+function reach(d) {
+  const w = view + (d.lx - L.nx) / ppw();
+  if (d.kind === "range") {
+    const a = Math.min(d.w0, w), b = Math.max(d.w0, w), y0 = Math.min(d.y, d.ly), y1 = Math.max(d.y, d.ly), rows = L.rows.filter(q => q.kind && q.y + q.h > y0 && q.y <= y1);
+    d.box = mode === "cmd" ? rows.length ? [a, b, rows[0].y, rows[rows.length - 1].y + rows[rows.length - 1].h] : null : [a, b, L.laneY, L.laneY + L.laneH];
+    const ks = new Set(rows.map(q => q.kind)); sel = new Set(things().filter(z => z.w >= a - 1e-9 && z.w <= b + 1e-9 && (mode === "note" || ks.has(kindOf(z)))).map(keyOf)); buttons(); return;
+  }
+  room(at(Math.max(0, w)).bi + 4);
+  let by = T.minus(T.place0(c, snapW(Math.max(0, d.grab.w + w - d.w0))), d.from); const low = T.minus(T.zero, d.first); if (T.less(by, low)) by = low;
+  const id = by.n + "/" + by.d; if (id === d.by) return; d.by = id;
+  const items = T.shift(d.items, by), to = T.transplant(d.base, d.c0, ...d.gone, items);
+  if (typeof to === "string") { if (d.said !== to) { d.said = to; toast(to); } return; }
+  doc = by.n === 0n ? d.base : to; c = T.compile(doc, c.bars.length); mark(items);
 }
 
 /* ---- 再生 ---- */
@@ -225,10 +269,16 @@ function draw() {
   }
   drawGrid(X, z, wl, wr, laneY, laneH, .45);
   drawNotes(X, wl, wr, my, nr, !playing);
+  drawBox(X);
   if (ring) { const a = X(ring.w); g.beginPath(); g.arc(a, my, nr * (1.25 + .5 * ring.k), 0, 7); g.lineWidth = 3; g.strokeStyle = "#fff"; g.stroke(); }
   box(nx - 1, topH, 2, gogoY + gogoH - topH, C.now);
   drawEnd();
 }
+function drawBox(X) {
+  if (!drag || !drag.box) return; const [a, b, y0, y1] = drag.box, x = X(a), w = X(b) - x;
+  box(x, y0 + 3, w, y1 - y0 - 6, "#4f9cf926"); g.lineWidth = 2; g.strokeStyle = "#4f9cf9"; g.setLineDash([6, 4]); g.strokeRect(x, y0 + 3, w, y1 - y0 - 6); g.setLineDash([]);
+}
+const picked = z => sel.size > 0 && sel.has(keyOf(z));
 function drawEnd() {
   drawSong();
   const s = playing ? playing.pos : secW(view);
@@ -260,9 +310,10 @@ function drawNotes(X, wl, wr, my, nr, grip) {
   for (const n of c.notes) { if (n.w >= wl) break; if (n.end && n.end.w > wl) show.push(n); }
   for (let i = lower(c.notes, wl); i < c.notes.length && c.notes[i].w < wr; i++) show.push(c.notes[i]);
   for (const n of show.reverse()) {
+    if (grip && picked(n)) { const q = big(n.type, nr) + 4, a = X(n.w), b = n.end ? X(n.end.w) : a; g.beginPath(); g.roundRect(a - q, my - q, b - a + 2 * q, 2 * q, q); g.fillStyle = "#4f9cf9"; g.fill(); }
     if (!n.end) { dot(g, X(n.w), my, nr, n.type); continue; }
     long(g, X(n.w), X(n.end.w), my, nr, n.type, n.count);
-    if (!grip || n.broken) continue;
+    if (!grip || selOn || n.broken) continue;
     const x = X(n.end.w), h = nr * .82; g.beginPath(); g.roundRect(x - 7, my - h, 14, h * 2, 7); g.fillStyle = "#fff"; g.fill();
     box(x - 2.5, my - h * .5, 1.5, h, "#888"); box(x + 1.5, my - h * .5, 1.5, h, "#888");
   }
@@ -331,21 +382,21 @@ function drawCmd(X, z, wl, wr) {
   for (let i = ly.length - 1; i >= 0; i--) {
     const v = ly[i], x = X(v.w), e = Math.min(W + 5, i + 1 < ly.length ? X(ly[i + 1].w) : Infinity); if (e <= lab) break; if (x > W || e - x < 1) continue;
     if (v.value) {
-      const a = Math.max(-5, x), tx = Math.max(x, lab); box(a, lq.y + 4, e - a, lq.h - 9, "#5b82c470"); g.lineWidth = 1; g.strokeStyle = "#7fa3df"; g.strokeRect(a, lq.y + 4, e - a, lq.h - 9);
+      const a = Math.max(-5, x), tx = Math.max(x, lab); box(a, lq.y + 4, e - a, lq.h - 9, picked(v) ? "#4f9cf9c0" : "#5b82c450"); g.lineWidth = picked(v) ? 2 : 1; g.strokeStyle = picked(v) ? "#cfe4ff" : "#7fa3df"; g.strokeRect(a, lq.y + 4, e - a, lq.h - 9);
       g.save(); g.beginPath(); g.rect(tx, lq.y, Math.max(0, e - tx - 3), lq.h); g.clip(); text(v.value, tx + 8, lq.y + lq.h / 2 - .5, 13, "#fff", "left", 700); const tw = g.measureText(v.value).width + 16; g.restore();
       chips.push({ x: tx, w: Math.min(tw, e - tx), y: lq.y, h: lq.h, cmd: v, end: e });
     } else chips.push({ x, w: Math.min(24, e - x), y: lq.y, h: lq.h, cmd: v });
-    box(x - 1, lq.y + 2, 2, lq.h - 5, "#c8c8c8");
+    if (picked(v) && !v.value) box(x - 1, lq.y + 4, Math.min(16, e - x), lq.h - 9, "#4f9cf9"); box(x - 1, lq.y + 2, 2, lq.h - 5, "#c8c8c8");
   }
   // 右から描く。次の札にぶつかる所で切る
   for (const v of list.reverse()) {
     const x = X(v.w), kind = v.name.startsWith("GOGO") ? "GOGO" : v.name.startsWith("BAR") ? "BARLINE" : v.name, q = row[kind];
-    if (kind === "GOGO" || kind === "BARLINE") { box(x - 1, q.y + 2, 2, q.h - 5, "#c8c8c8"); continue; }
+    if (kind === "GOGO" || kind === "BARLINE") { const on = picked(v); box(x - (on ? 3 : 1), q.y + 2, on ? 6 : 2, q.h - 5, on ? "#4f9cf9" : "#c8c8c8"); continue; }
     if (kind === "LYRIC") continue;
     const gap = (next[kind] ?? 1e9) - x; if (gap < 1) continue; next[kind] = x;
     if (gap > 14 && x < W && x > -400) {
       g.font = `700 13px ${FONT}`; const t = v.value.replace(/\s*\/\s*/, "/"), w = Math.min(gap - 2, Math.max(24, g.measureText(t).width + 18));
-      g.beginPath(); g.roundRect(x, q.y + 3, w, q.h - 7, 6); g.fillStyle = "#2a3348"; g.fill(); g.strokeStyle = "#4a5876"; g.lineWidth = 1; g.stroke();
+      g.beginPath(); g.roundRect(x, q.y + 3, w, q.h - 7, 6); const on = picked(v); g.fillStyle = on ? "#2f62ad" : "#2a3348"; g.fill(); g.strokeStyle = on ? "#8fc0ff" : "#4a5876"; g.lineWidth = on ? 2 : 1; g.stroke();
       g.save(); g.beginPath(); g.rect(x, q.y, w - 2, q.h); g.clip(); text(t, x + 9, q.y + q.h / 2, 13, "#fff", "left", 700); g.restore();
       chips.push({ x, w, y: q.y, h: q.h, cmd: v });
     }
@@ -355,7 +406,7 @@ function drawCmd(X, z, wl, wr) {
   if (X(0) > lab - 60 && !T.cmdAt(c, 0, "MEASURE")) text("4/4", X(0) + 9, row.MEASURE.y + row.MEASURE.h / 2, 13, C.dim, "left", 700);
   box(0, laneY, lab, end - laneY, C.bg2); for (const q of rows) { box(0, q.y + q.h - 1, lab, 1, C.line); if (q.label) text(q.label, L.pl + 2, q.y + q.h / 2, 11, C.dim); }
   chips = chips.filter(q => q.x + q.w > lab);
-  box(nx - 1, topH, 2, end - topH, C.now); drawEnd();
+  drawBox(X); box(nx - 1, topH, 2, end - topH, C.now); drawEnd();
 }
 function drawWave(X, my, h, z) {
   const pk = A.track.peaks; if (!pk) return;
@@ -403,6 +454,10 @@ function tick(t) {
     if (Math.abs(aim - view) * ppw() < .3) { view = aim; aim = null; } else { view += (aim - view) * (1 - Math.exp(-dt * 18)); busy = true; }
   }
   if (ring && drag && drag.hold) { ring.k = Math.min(1, (t - drag.t0) / HOLD); busy = true; }
+  if (drag && drag.moved && (drag.kind === "range" || drag.kind === "move")) {   // 端まで持っていくと先へ進む
+    const l = (mode === "cmd" ? L.lab : L.pl) + 40, e = L.W - L.pr - 50, v = drag.lx < l ? drag.lx - l : drag.lx > e ? drag.lx - e : 0;
+    if (v) { view = Math.max(0, view + Math.max(-60, Math.min(60, v)) * 14 * dt / ppw()); room(at(view).bi + Math.ceil(L.W / ppw())); reach(drag); busy = true; }
+  }
   draw(); if (busy) wake();
 }
 
@@ -412,9 +467,11 @@ document.querySelectorAll("#tabs button").forEach(b => b.addEventListener("point
 const down = (id, f) => $(id).addEventListener("pointerdown", e => { e.preventDefault(); A.wake(); $("pop").hidden = true; f(e); });
 down("play", () => playing ? stop() : play());
 down("undo", () => back(undo, redo)); down("redo", () => back(redo, undo));
-down("auto", () => setAuto(!auto));
+down("auto", () => setAuto(!auto)); down("sel", () => setSel(!selOn));
+down("eCopy", copy); down("eCut", () => { if (copy()) drop2(); }); down("ePaste", paste); down("eDel", drop2); down("eNone", () => { sel.clear(); buttons(); wake(); });
 function buttons() {
   $("undo").disabled = !undo.length; $("redo").disabled = !redo.length;
+  const n = sel.size; $("eCopy").disabled = $("eCut").disabled = $("eDel").disabled = $("eNone").disabled = !n; $("ePaste").disabled = !clip || clip.mode !== mode;
   [...$("pal").children].forEach((b, i) => b.classList.toggle("on", BRUSH[i] === brush));
   [...$("cmds").children].forEach((b, i) => { const n = CMDS[i][0]; b.classList.toggle("on", n === pen); if (n in val) b.querySelector("small").textContent = n === "BPMCHANGE" ? shown(val[n]) : val[n]; });
 }
@@ -459,26 +516,32 @@ function tailAt(x) {
 cv.addEventListener("pointerdown", e => {
   e.preventDefault(); A.wake(); $("pop").hidden = true; const asking = live2(); if (!asking) closeAsk();
   const { x, y } = pt(e); try { cv.setPointerCapture(e.pointerId); } catch (_) { } fingers.set(e.pointerId, { x, y });
-  if (fingers.size === 2 && drag && drag.kind !== "song" && drag.kind !== "tail") {
-    const [a, b] = [...fingers.values()]; letGo(); drag = null; pinch = { d: Math.abs(a.x - b.x) || 1, z: zoom }; aim = null; return;
+  if (fingers.size === 2 && drag && drag.kind !== "song" && drag.kind !== "tail" && !(drag.kind === "move" && drag.moved)) {
+    const [a, b] = [...fingers.values()]; letGo(); drag = null; pinch = { d: Math.abs(a.x - b.x) || 1, z: zoom, w: view + ((a.x + b.x) / 2 - L.nx) / ppw() }; aim = null; return;
   }
   if (fingers.size > 1 || y < L.topH) return;
-  const live = !!playing, song = y >= (mode === "play" ? L.keyY : L.songY - 4), lane = y >= L.laneY && y < (mode === "cmd" ? L.songY - 4 : L.gogoY) && mode !== "play", edit = lane && mode === "note" && !asking;
+  const live = !!playing, song = y >= (mode === "play" ? L.keyY : L.songY - 4), lane = y >= L.laneY && y < (mode === "cmd" ? L.songY - 4 : L.gogoY) && mode !== "play", edit = lane && mode === "note" && !asking && !selOn;
   if (live) stop();
   const w = view + (x - L.nx) / ppw(), tail = edit && !live && tailAt(x), bal = edit && !live && !tail && inBalloon(w);
   if (tail && blocked(tail.type)) return;
   drag = { id: e.pointerId, live, lane, asking, kind: song ? "song" : tail ? "tail" : "view", n: tail, base: doc, x, w: view, y, moved: false, v: 0, lx: x, t: e.timeStamp, t0: performance.now() };
   if (song) return songTo(x);
+  if (selOn && lane && !live) {
+    const hit = under(x, y), grab = hit.find(picked); Object.assign(drag, { kind: grab ? "move" : "range", hit, w0: w, ly: y });
+    if (grab) { const list = chosen(), items = T.pick(doc, c, ...split(list)); Object.assign(drag, { grab, items, gone: split(list), c0: c, first: first(items), from: T.pick(doc, c, ...split([grab]))[0].p, by: "0/1", keys: sel }); }
+    return;
+  }
   if (bal && bal.end) { const d = drag; d.hold = setTimeout(() => { d.hold = 0; d.held = true; ring = null; askCount(bal); wake(); }, HOLD); ring = { w: bal.w, k: 0 }; wake(); }
 });
 function letGo() { if (drag && drag.hold) { clearTimeout(drag.hold); drag.hold = 0; } ring = null; }
 cv.addEventListener("pointermove", e => {
   if (!fingers.has(e.pointerId)) return; const q = pt(e); fingers.set(e.pointerId, q);
-  if (pinch) { const [a, b] = [...fingers.values()]; if (b && mode !== "play") { zoom = Math.max(.35, Math.min(8, pinch.z * Math.abs(a.x - b.x) / pinch.d)); wake(); } return; }
+  if (pinch) { const [a, b] = [...fingers.values()]; if (b && mode !== "play") { zoom = Math.max(.35, Math.min(8, pinch.z * Math.abs(a.x - b.x) / pinch.d)); view = Math.max(0, pinch.w - ((a.x + b.x) / 2 - L.nx) / ppw()); room(at(view).bi + Math.ceil(L.W / ppw())); wake(); } return; }
   const d = drag; if (!d || e.pointerId !== d.id || d.held) return;
   if (d.kind === "song") return songTo(q.x);
   if (!d.moved && Math.hypot(q.x - d.x, q.y - d.y) < 7) return;
   if (!d.moved) { d.moved = true; letGo(); aim = null; }
+  if (d.kind === "range" || d.kind === "move") { d.lx = q.x; d.ly = q.y; reach(d); return wake(); }
   if (d.kind === "tail") {
     const to = endAt(d.n, d.n.end.w + (q.x - d.x) / ppw()); if (!to) return;
     const w = wOf(to), n = c.notes.find(z => Math.abs(z.w - d.n.w) < 1e-9 && z.end);
@@ -494,6 +557,7 @@ const lift = e => {
   const d = drag; if (!d || d.id !== e.pointerId) return;
   letGo(); drag = null; wake();
   if (d.kind === "song" || d.held) return;
+  if (d.kind === "range" || d.kind === "move") { aim = wOf(snapW(view)); if (!d.moved) { if (e.type === "pointerup") toggle(d.hit); } else if (d.kind === "move") { const now = doc; doc = d.base; if (e.type !== "pointerup") { sel = d.keys; use(doc); } else if (now !== doc) commit(now); } return; }
   if (d.kind === "tail" && d.moved) { const now = doc; doc = d.base; if (now !== doc) commit(now); return; }
   if (d.moved) return go(view + (e.timeStamp - d.t < 60 && Math.abs(d.v) > .4 ? d.v * .22 : 0));   // 弾いたら少し先まで
   if (d.live || e.type !== "pointerup") return;
@@ -574,7 +638,7 @@ const store = (k, v) => { try { localStorage.setItem("neotja-web-" + k, v); } ca
 let course = 0;
 function open(text, k = 0) {
   const d = T.parse(text, k); if (!d) { toast("#START が見つかりません"); return false; }
-  closeAsk(); if (playing) stop(); course = k; undo = []; redo = []; doc = d; c = T.compile(doc, 40); view = 0; aim = null; val.BPMCHANGE = num(c.bpm0); buttons(); keep(); wake(); return true;
+  closeAsk(); if (playing) stop(); course = k; undo = []; redo = []; sel.clear(); doc = d; c = T.compile(doc, 40); view = 0; aim = null; val.BPMCHANGE = num(c.bpm0); buttons(); keep(); wake(); return true;
 }
 const esc = s => s.replace(/[&<>"]/g, x => `&#${x.charCodeAt(0)};`);
 function sheet(html, up) { upright($("sheet"), up); $("card").innerHTML = html; $("sheet").hidden = false; }
@@ -631,4 +695,4 @@ setAuto(auto);
 if (!saved || !open(saved.text, saved.course)) open(SAMPLE);
 new ResizeObserver(orient).observe(document.body); addEventListener("orientationchange", () => setTimeout(orient, 200)); orient();
 // 試験から中を見るための口
-window.neo = { get s() { return { doc, c, view, aim, ppw: ppw(), grid, playing, undo: undo.length, L, brush, auto, rate, turn, mode, pen, val, chips, song: songBox(), se: A.loaded(), peaks: A.track.peaks && A.track.peaks.length }; }, text: () => T.build(doc), open, setGrid, files, draw };
+window.neo = { get s() { return { doc, c, view, aim, ppw: ppw(), grid, playing, undo: undo.length, L, brush, auto, rate, turn, mode, pen, val, chips, song: songBox(), selOn, sel: [...sel], clip: clip && clip.items.length, se: A.loaded(), peaks: A.track.peaks && A.track.peaks.length }; }, text: () => T.build(doc), open, setGrid, files, draw };

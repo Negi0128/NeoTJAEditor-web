@@ -92,3 +92,22 @@ export async function lyric() {
   neo.draw(); const q = neo.s.chips.find(z => z.cmd.value === "きみの"); o.cut = Math.abs(q.end - X(.5)) < 1; await tap(.02, y()); o.edit = $("ask").querySelector("input").value; await say("ぼくの");
   pen("del"); await tap(.4, y()); o.del = full(); return o;
 }
+// 選択: 範囲・1つずつ・動かす・コピー・貼り付け・切り取り・消す
+export async function pick() {
+  const o = {}, n = () => neo.s.sel.length, go = (w, y, t) => ev(t, cv, X(w), y); tab("note"); await wait(50);
+  neo.open("TITLE:t\nBPM:120\nCOURSE:Oni\nBALLOON:7\n#START\n1020304050008000,\n7008000010002000,\n0,\n0,\n#END\n"); setTimeout(() => 0); await wait(200); neo.setGrid(16);
+  btn("sel"); o.off = [$("eCopy").disabled, $("ePaste").disabled]; const b = body();
+  await tap(.7); o.tapEmpty = [n(), body() === b]; await tap(0); await tap(.125); o.two = n(); await tap(0); o.one = n(); btn("eNone"); o.none = n();
+  await drag(-.05, .3); o.range = n(); await drag(.125, .1875); o.move = [body(), n()]; btn("undo"); o.undo = [body() === b, n()];
+  await drag(-.05, .3); await drag(0, -.5); o.head = body() === b;                 // 曲の頭より前へは行かない
+  await drag(.125, .3); o.hit = body(); if (body() !== b) btn("undo");
+  await drag(-.05, .9); btn("eCopy"); o.copied = neo.s.clip; await tap(2.1, neo.s.L.topH + 8); await wait(700); btn("ePaste"); await wait(30); o.paste = [body(), neo.s.view, n()]; btn("eCut"); o.cut = body() === b;
+  await tap(1.05, neo.s.L.topH + 8); await wait(700); await drag(.95, 1.3); btn("eCopy"); btn("eDel"); o.del = [body(), bal()]; btn("undo");
+  await tap(2.1, neo.s.L.topH + 8); await wait(700); btn("ePaste"); o.balloon = [body(), bal()]; btn("undo");
+  btn("sel"); o.exit = [$("edit").hidden, !$("pal").hidden, n()];
+  // 命令
+  neo.open("TITLE:t\nBPM:120\nCOURSE:Oni\n#START\n10\n#SCROLL 2\n10,\n#GOGOSTART\n1,\n#GOGOEND\n#MEASURE 3/4\n0,\n0,\n#END\n"); tab("cmd"); await wait(100); btn("sel");
+  const rows = neo.s.L.rows; o.cmdOther = $("ePaste").disabled; await drag(-.05, .9, rows[0].y + 5); o.rowOnly = n();
+  go(-.05, rows[0].y + 5, "pointerdown"); for (let i = 1; i <= 5; i++) go(.9 * i / 5, rows[6].y, "pointermove"); go(.9, rows[6].y, "pointerup"); o.rows = n();
+  await drag(.5, .75, rowY("SCROLL")); o.cmdMove = full(); btn("eNone"); await tap(.95, neo.s.L.topH + 8); await tap(1.05, neo.s.L.topH + 8); await wait(700); await tap(1.5, rowY("GOGO")); o.band = n(); btn("eCopy"); await tap(2.05, neo.s.L.topH + 8); await wait(700); btn("ePaste"); o.cmdPaste = full(); btn("sel"); return o;
+}

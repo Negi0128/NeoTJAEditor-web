@@ -105,7 +105,7 @@ export const isLong = t => t === "r" || t === "R" || t === "b";
 //   w     … 曲頭からの長さ(4/4 の1小節 = 1)。止めている間の並びはこれで決まる
 export function compile(doc, until = 0) {
   const h = heads(doc);
-  let bpm = parseFloat(h.BPM) || 120, scroll = 1, len = 1, next = null, sec = 0, w = 0;
+  let bpm = parseFloat(h.BPM) || 120, scroll = 1, len = 1, next = null, sec = 0, w = 0, met = "4/4", nmet = "";
   let show = true, active = true, gogo = null, hide = null, open = null, balloon = 0;
   const counts = ints(h.BALLOONNOR || h.BALLOON);
   const bars = [], notes = [], cmds = [], gogos = [], hides = [];
@@ -114,13 +114,13 @@ export function compile(doc, until = 0) {
   const run = (m, mi) => {
     const N = Math.max(1, m.notes.length), bar = { mi, w, sec, segs: null, len, bpm, scroll, show };
     const segs = [];
-    if (next != null) { len = next; next = null; }
+    if (next != null) { len = next; met = nmet; next = null; }
     let at = 0, k = 0, opened = false;
     const go = i => { sec += (i - at) / N * len * 240 / bpm; at = i; };
     const start = () => {
       if (opened) return;
       opened = true;
-      Object.assign(bar, { len, sec, bpm, scroll, show });
+      Object.assign(bar, { len, met, sec, bpm, scroll, show });
       segs.push({ p: 0, sec, bpm });
     };
     const mark = (raw, i, k) => {
@@ -134,7 +134,7 @@ export function compile(doc, until = 0) {
       if (CMDS.has(name)) cmds.push({ name, value: c[2].trim(), w: w + i / N * len, sec, mi, i, N, k });
       if (name === "MEASURE") {
         const [a, b] = c[2].split("/").map(Number);
-        if (a > 0 && b > 0) { if (i === 0) len = a / b; else next = a / b; }
+        if (a > 0 && b > 0) { if (i === 0) { len = a / b; met = c[2]; } else { next = a / b; nmet = c[2]; } }
       } else if (name === "BPMCHANGE" && v > 0) { bpm = v; if (opened) segs.push({ p: i / N, sec, bpm }); }
       else if (name === "SCROLL" && isFinite(v)) { scroll = v; }
       else if (name === "DELAY" && isFinite(v)) { sec += v; if (opened) segs.push({ p: i / N, sec, bpm }); }
@@ -154,7 +154,8 @@ export function compile(doc, until = 0) {
       const pos = { mi, i, N, w: w + i / N * len, sec, bpm, scroll };
       if (ch === "8") { if (open) { open.end = pos; open = null; } continue; }
       const type = TYPE[ch];
-      if (!type || (open && isLong(type))) continue;
+      if (!type) continue;
+      if (open && isLong(type)) { (open.inner = open.inner || []).push(pos); continue; }   // 連打の途中の 5・7・9 は効かない
       const n = { ...pos, type, end: null };
       if (type === "b") { n.count = counts[balloon] || 5; n.bi = balloon++; }
       if (isLong(type)) open = n;
@@ -170,9 +171,9 @@ export function compile(doc, until = 0) {
   if (open) { open.end = { w: open.w, sec: open.sec }; open.broken = true; }
   const written = bars.length, end = w;
   // 書いてある所の後ろも、空の小節として続ける(置いたときに本物になる)
-  if (next != null) { len = next; next = null; }
+  if (next != null) { len = next; met = nmet; next = null; }
   const pad = [];                             // 本物にするとき、頭に足す行
-  if (len < 1 / 4) { len = 1; pad.push("#MEASURE 4/4"); }
+  if (len < 1 / 4) { len = 1; met = "4/4"; pad.push("#MEASURE 4/4"); }
   // #END の手前に溜まっている行も効かせる(mi は -1、k は tail の番号)
   if (doc.tail.length) run({ notes: "", marks: doc.tail.map(raw => ({ i: 0, raw })) }, -1);
   if (!active) { active = true; pad.push("#BRANCHEND"); }
@@ -251,8 +252,10 @@ const EPS = 1e-9;
 export const noteAt = (c, w) => c.notes.find(n => Math.abs(n.w - w) < EPS);
 export const longOver = (c, w) => c.notes.find(n => n.end && w > n.w + EPS && w <= n.end.w + EPS);
 
+// 途中に書いてある、効いていない頭。残すと、連打を消したり縮めたりしたときに生き返る
+const clean = (doc, n) => (n.inner || []).reduce((d, z) => put(d, z.mi, z.i, z.N, "0"), doc);
 export function erase(doc, c, n) {
-  doc = put(doc, n.mi, n.i, n.N, "0");
+  doc = put(clean(doc, n), n.mi, n.i, n.N, "0");
   if (n.end && !n.broken) {
     // 頭を消して分割が畳まれても、分数で指すのでずれない
     doc = put(doc, n.end.mi, n.end.i, n.end.N, "0");
@@ -263,7 +266,7 @@ export function erase(doc, c, n) {
 
 // 連打・風船の終わりだけを to へ動かす
 export function moveEnd(doc, c, n, to) {
-  const s = solid(put(doc, n.end.mi, n.end.i, n.end.N, "0"), c, to.bi);
+  const s = solid(put(clean(doc, n), n.end.mi, n.end.i, n.end.N, "0"), c, to.bi);
   return put(s.doc, s.mi, to.a, to.b, "8");
 }
 export function setCount(doc, c, n, count) {
@@ -314,14 +317,17 @@ export const cmdAt = (c, w, name) => c.cmds.find(x => x.name === name && Math.ab
 export function setCmd(doc, c, at, name, value) {
   const w = c.bars[at.bi].w + at.a / at.b * c.bars[at.bi].len, old = cmdAt(c, w, name);
   if (old) return changeCmd(doc, old, value);
-  const s = solid(doc, c, at.bi), g = gcd(at.a, at.b) || 1, ms = s.doc.measures.slice();
-  const m = ms[s.mi] = widen(ms[s.mi], at.b / g), i = m.notes.length * at.a / at.b;
-  return setMarks({ ...s.doc, measures: ms }, s.mi, list => {
-    // 終わりの印は同じ所のほかの命令より先に(終わって、また始まる)。分岐の行よりは後ろ
-    let k = list.findIndex(x => x.i > i); if (k < 0) k = list.length;
-    if (name === "GOGOEND" || name === "BARLINEON") while (k > 0 && list[k - 1].i === i && CMDS.has(nameOf(list[k - 1].raw))) k--;
-    return [...list.slice(0, k), { i, raw: line(name, value) }, ...list.slice(k)];
-  });
+  const s = solid(doc, c, at.bi), ms = s.doc.measures.slice();
+  ms[s.mi] = mark(ms[s.mi], at, name, line(name, value));
+  return { ...s.doc, measures: ms };
+}
+// 小節 m の a/b に命令の行を挟む
+function mark(m, { a, b }, name, raw) {
+  m = widen(m, b / (gcd(a, b) || 1)); const i = m.notes.length * a / b, list = m.marks;
+  // 終わりの印は同じ所のほかの命令より先に(終わって、また始まる)。分岐の行よりは後ろ
+  let k = list.findIndex(x => x.i > i); if (k < 0) k = list.length;
+  if (name === "GOGOEND" || name === "BARLINEON") while (k > 0 && list[k - 1].i === i && CMDS.has(nameOf(list[k - 1].raw))) k--;
+  return narrow({ ...m, marks: [...list.slice(0, k), { i, raw }, ...list.slice(k)] });
 }
 export const changeCmd = (doc, cmd, value) => setMarks(doc, cmd.mi, l => l.map((x, k) => k === cmd.k ? { ...x, raw: line(cmd.name, value, x.raw) } : x));
 export const eraseCmd = (doc, cmd) => setMarks(doc, cmd.mi, l => l.filter((_, k) => k !== cmd.k));
@@ -430,4 +436,64 @@ export function captions(notes) {
     out[i] = n.type === "d" ? wide ? "ドン" : "ド" : n.type === "k" ? wide ? "カッ" : "カ" : n.type === "D" ? "ドン" : n.type === "K" ? "カッ" : n.type === "b" ? "ふうせん" : "れんだ";
   }
   return out;
+}
+
+/* ---- まとめて動かす・写す。位置は曲頭からの分数で持つので、何度動かしてもずれない ---- */
+function ruler(c) {
+  if (!c.exact) { const S = [], len = [], mi = new Map(); let p = F(0n, 1n), was = "", l = null;
+    c.bars.forEach((b, i) => { if (b.met !== was || !l) { l = meter(b.met) || F(1n, 1n); was = b.met; } S.push(p); len.push(l); if (b.mi >= 0) mi.set(b.mi, i); p = add(p, l); });
+    c.exact = { S, len, mi }; }
+  return c.exact;
+}
+export const place0 = (c, p) => { const x = ruler(c); return add(x.S[p.bi], mul(x.len[p.bi], F(BigInt(p.a), BigInt(p.b)))); };
+const spot = (c, z) => place0(c, { bi: z.mi < 0 ? c.written : ruler(c).mi.get(z.mi), a: z.i, b: z.N });
+const real = p => Number(p.n) / Number(p.d);
+export const minus = (a, b) => sub(a, b), less = (a, b) => lt(a, b), zero = F(0n, 1n), wide = real;
+// 選んだものを、位置(p, 連打は終わりの e も)付きの写しにする
+export function pick(doc, c, notes, cmds) {
+  return [...notes.map(n => ({ type: n.type, count: n.count, p: spot(c, n), e: n.end && !n.broken ? spot(c, n.end) : null })),
+    ...cmds.map(x => ({ name: x.name, raw: x.mi < 0 ? doc.tail[x.k] : doc.measures[x.mi].marks[x.k].raw, p: spot(c, x) }))];
+}
+export const shift = (items, d) => items.map(x => ({ ...x, p: add(x.p, d), e: x.e && add(x.e, d) }));
+// notes と cmds を消して items を置く。だめなら、わけを字で返す
+export function transplant(doc, c, notes, cmds, items) {
+  const far = items.reduce((m, x) => Math.max(m, real(x.e || x.p)), 0);
+  while (c.bars[c.bars.length - 1].w <= far + EPS) c = compile(doc, c.bars.length * 2);
+  if (items.some(x => x.p.n < 0n)) return "曲の頭より前には置けません";
+  const goneN = new Set(notes), goneC = new Set(cmds), key = w => w.toFixed(8);
+  const rest = c.notes.filter(n => !goneN.has(n)), longs = rest.filter(n => n.end && !n.broken), inN = items.filter(x => x.type), inC = items.filter(x => x.name);
+  const from = (a, w) => { let lo = 0, hi = a.length; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m].w < w) lo = m + 1; else hi = m; } return lo; };
+  for (const x of inN) {
+    const w = real(x.p), e = x.e ? real(x.e) : w, l = longs[from(longs, w - EPS) - 1], k = from(rest, w - EPS);
+    if (l && l.end.w >= w - EPS) return "連打や風船と重なるので置けません";
+    const same = rest[k] && rest[k].w <= w + EPS ? rest[k] : null; if (same) goneN.add(same);     // 同じ所の音符とは入れ替わる
+    const nx = rest[k + (same ? 1 : 0)]; if (x.e && nx && nx.w <= e + EPS) return "ほかの音符と重なるので置けません";
+  }
+  const names = new Set(inC.map(x => x.name + key(real(x.p)))); for (const x of c.cmds) if (names.has(x.name + key(x.w))) goneC.add(x);
+  const balls = [...goneN].some(n => n.type === "b") || inN.some(x => x.type === "b");
+  if (balls && c.branched) return "分岐のある譜面の風船は、まだ直せません";
+  const counts = new Map([...rest.filter(n => n.type === "b" && !goneN.has(n)).map(n => [key(n.w), n.count]), ...inN.filter(x => x.type === "b").map(x => [key(real(x.p)), x.count])]);
+
+  let ms = doc.measures.slice(), tail = doc.tail;
+  const set = (mi, a, b, ch) => { const g = gcd(a, b) || 1, m = widen(ms[mi], b / g), i = m.notes.length * a / b; ms[mi] = narrow({ ...m, notes: m.notes.slice(0, i) + ch + m.notes.slice(i + 1) }); };
+  for (const n of goneN) { set(n.mi, n.i, n.N, "0"); for (const z of n.inner || []) set(z.mi, z.i, z.N, "0"); if (n.end && !n.broken) set(n.end.mi, n.end.i, n.end.N, "0"); }
+  const cut = new Map(); for (const x of goneC) { if (!cut.has(x.mi)) cut.set(x.mi, new Set()); cut.get(x.mi).add(x.k); }
+  for (const [mi, ks] of cut) if (mi < 0) tail = tail.filter((_, k) => !ks.has(k)); else ms[mi] = narrow({ ...ms[mi], marks: ms[mi].marks.filter((_, k) => !ks.has(k)) });
+  doc = { ...doc, measures: ms, tail };
+
+  const R = ruler(c), find = p => {
+    let bi = barAtW(c, real(p) + EPS); while (bi > 0 && lt(p, R.S[bi])) bi--; while (bi + 1 < R.S.length && !lt(p, R.S[bi + 1])) bi++;
+    const f = div(sub(p, R.S[bi]), R.len[bi]); return { bi, a: Number(f.n), b: Number(f.d) };
+  };
+  const at = items.map(x => ({ x, p: find(x.p), e: x.e && find(x.e) })), top = at.reduce((m, z) => Math.max(m, z.p.bi, z.e ? z.e.bi : 0), 0);
+  const s = items.length ? solid(doc, c, top) : { doc, mi: 0 }; doc = s.doc; ms = doc.measures.slice();
+  const home = bi => c.bars[bi].mi >= 0 ? c.bars[bi].mi : s.mi - (top - bi);
+  for (const z of at) for (const p of [z.p, z.e]) if (p && (p.b > 262144 || lcm(ms[home(p.bi)].notes.length || 1, p.b) > 262144)) return "ここへは細かすぎて置けません";
+  for (const { x, p, e } of at) {
+    const mi = home(p.bi);
+    if (x.type) { set(mi, p.a, p.b, CH[x.type]); if (e) set(home(e.bi), e.a, e.b, "8"); } else ms[mi] = mark(ms[mi], p, x.name, x.raw);
+  }
+  doc = { ...doc, measures: ms };
+  if (balls) { const d = compile(doc, 0), had = c.notes.filter(n => n.type === "b").length; doc = setBalloons(doc, [...d.notes.filter(n => n.type === "b").map(n => counts.get(key(n.w)) ?? n.count), ...c.balloons.slice(had)]); }
+  return doc;
 }

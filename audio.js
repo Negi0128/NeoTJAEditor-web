@@ -1,13 +1,11 @@
-// 音源と打音。打音は se/(身内で使う分だけ。git には入れない)か free/。どちらも無ければ合成音。
+// 音源と打音。打音は free/ の音(いわさん作、CC0)。読めなければ合成音。
 let ac = null, out = null, song = null, se = null, don = null, ka = null, src = null;
 export const track = { bytes: null, buf: null, name: "" };
 
-// 最初の1打から鳴るように、触られる前に読んでおく。se: TNDE の音 / free: いわさんの音(CC0)
-const ready = { se: {}, free: {} }; let set = "se";
-for (const d in ready) for (const k of ["don", "ka"]) fetch(`${d}/${k}.wav`).then(r => r.ok ? r.arrayBuffer() : null).then(b => b &&
-  new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 1, 44100).decodeAudioData(b)).then(b => { if (b) ready[d][k] = b; }).catch(() => { });
-export const useSet = d => { if (ready[d]) set = d; }, setName = () => set;
-const sample = k => ready[set][k] || ready.free[k];
+// 最初の1打から鳴るように、触られる前に読んでおく
+const ready = {};
+for (const k of ["don", "ka"]) fetch(`free/${k}.wav`).then(r => r.ok ? r.arrayBuffer() : null).then(b => b &&
+  new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 1, 44100).decodeAudioData(b)).then(b => { if (b) ready[k] = b; }).catch(() => { });
 
 function noise(sec, f) {
   const n = Math.floor(ac.sampleRate * sec), b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0);
@@ -40,7 +38,7 @@ export function hush() { for (const s of ahead) try { s.stop(); } catch (_) { } 
 export function hit(kind, when = 0) {
   wake();
   const s = ac.createBufferSource();
-  s.buffer = kind === "k" || kind === "K" ? sample("ka") || ka : sample("don") || don; s.connect(se);
+  s.buffer = kind === "k" || kind === "K" ? ready.ka || ka : ready.don || don; s.connect(se);
   s.start(Math.max(when, ac.currentTime));
   if (when > ac.currentTime) { ahead.push(s); s.onended = () => { ahead = ahead.filter(x => x !== s); }; }
 }
@@ -74,4 +72,4 @@ export function start(at, rate) {
 }
 export function stop() { hush(); try { if (src) src.stop(); } catch (_) { } src = null; }
 
-export const loaded = () => Object.keys(ready[set]);
+export const loaded = () => Object.keys(ready);

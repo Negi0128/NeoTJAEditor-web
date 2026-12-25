@@ -10,6 +10,10 @@ const GCOL = { 4: "#ebebeb", 8: "#46a0ff", 12: "#af73ff", 16: "#ffcd3c", 24: "#f
 const GRIDS = [4, 8, 12, 16, 20, 24, 32, 40, 48, 64, 96, 192];
 const RATES = [1, .75, .5, .25];
 const BRUSH = ["d", "k", "D", "K", "r", "R", "b", "del"];
+// 命令編集: パレットの札 [命令, 上の字, 下の字]。値のあるものは下に今の値
+const CMDS = [["SCROLL", "SCROLL"], ["BPMCHANGE", "BPM<br>CHANGE"], ["MEASURE", "MEASURE"], ["GOGOSTART", "GOGO", "START"], ["GOGOEND", "GOGO", "END"],
+  ["BARLINEON", "BARLINE", "ON"], ["BARLINEOFF", "BARLINE", "OFF"], ["LYRIC", "LYRIC"], ["del", ""]];
+const ROWS = [["BPM", 27, "BPMCHANGE"], ["拍子", 27, "MEASURE"], ["", 55], ["SCROLL", 28, "SCROLL"], ["GOGO", 26, "GOGO"], ["小節線", 26, "BARLINE"], ["LYRIC", 28, "LYRIC"]];
 const FONT = '"Hiragino Sans","Yu Gothic UI",Meiryo,system-ui,sans-serif';
 
 const BLANK = "TITLE:新しい譜面\nSUBTITLE:--\nBPM:160\nWAVE:\nOFFSET:0\nDEMOSTART:0\n\nCOURSE:Oni\nLEVEL:10\nBALLOON:\n\n#START\n0,\n#END\n";
@@ -18,6 +22,7 @@ const SAMPLE = "TITLE:サンプル\nBPM:170\nWAVE:\nOFFSET:0\n\nCOURSE:Oni\nLEVE
 let doc, c;                          // 譜面と、そこから出した時刻
 let view = 0, aim = null;            // 赤い線の所(4/4 の1小節 = 1)と、そこへ寄っていく先
 let grid = 16, rate = 1, zoom = 1, auto = true, brush = "d", playing = null;
+let mode = "note", pen = "SCROLL", val = { SCROLL: "1", BPMCHANGE: "120", MEASURE: "4/4" }, chips = [];
 let undo = [], redo = [], L = {};
 const PPW = 544;                     // 1小節の幅。刻みを変えても変えない
 
@@ -41,7 +46,7 @@ function commit(d) { undo.push(doc); if (undo.length > 300) undo.shift(); redo =
 function use(d) { doc = d; c = T.compile(doc, at(view).bi + 40); keep(); buttons(); wake(); }
 let keepT = 0;
 function keep() { clearTimeout(keepT); keepT = setTimeout(() => { try { localStorage.setItem("neotja-web", JSON.stringify({ text: T.build(doc), course })); } catch (_) { } }, 400); }
-function back(from, to) { if (playing) stop(); if (!from.length) return; to.push(doc); use(from.pop()); }
+function back(from, to) { closeAsk(); if (playing) stop(); if (!from.length) return; to.push(doc); use(from.pop()); }
 
 const nextOf = w => c.notes.find(n => n.w > w + 1e-9);
 const blocked = t => t === "b" && c.branched && (toast("分岐のある譜面の風船は、まだ直せません"), true);
@@ -73,7 +78,52 @@ function tapAt(x) {
 function askCount(n) {
   if (blocked("b")) return;
   const w = n.w;
-  ask(n.count, v => { const m = c.notes.find(z => z.type === "b" && Math.abs(z.w - w) < 1e-9); if (m) commit(T.setCount(doc, c, m, v)); });
+  ask(n.count, v => { const m = c.notes.find(z => z.type === "b" && Math.abs(z.w - w) < 1e-9); if (m) commit(T.setCount(doc, c, m, v)); }, { step: 1 });
+}
+
+/* ---- 命令 ---- */
+const num = v => String(+(+v).toFixed(6));
+const shown = v => { const s = num(v); return s.includes(".") ? s : s + ".0"; };
+function addCmd(p, name, v) { room(p.bi + 1); commit(T.setCmd(doc, c, p, name, v)); }
+function setMeter(bi, v) { const d = T.setMeasure(doc, c, bi, v); if (d) commit(d); else toast(c.branched ? "分岐のある譜面の拍子は、まだ変えられません" : "ここの拍子は変えられません"); return d; }
+function dropCmd(x) { if (x.name === "MEASURE" && x.i === 0 && x.mi >= 0) setMeter(T.barAtW(c, x.w + 1e-9), null); else commit(T.eraseCmd(doc, x)); }
+function editCmd(x) {
+  const w = x.w, put = v => { const y = T.cmdAt(c, w, x.name); if (!y) return; if (x.name === "MEASURE" && y.i === 0 && y.mi >= 0) setMeter(T.barAtW(c, w + 1e-9), v); else commit(T.changeCmd(doc, y, v)); };
+  askValue(x.name, x.value, put);
+}
+function pickPen(name) {
+  if (playing) stop();
+  if (pen === name && name in val) askValue(name, val[name], v => { val[name] = v; buttons(); });
+  pen = name; buttons();
+}
+function tapCmd(x, y) {
+  const w = view + (x - L.nx) / ppw(), row = L.rows.find(z => y >= z.y && y < z.y + z.h), S = 14 / ppw();
+  const chip = chips.find(z => x >= z.x - 4 && x < z.x + Math.max(z.w, 24) && y >= z.y && y < z.y + z.h);
+  if (pen === "del") {
+    if (chip) return dropCmd(chip.cmd);
+    if (!row || row.kind !== "GOGO" && row.kind !== "BARLINE") return;
+    let hit = null, d = S;
+    for (const z of c.cmds) if (z.name.startsWith(row.kind) && Math.abs(z.w - w) < d) { d = Math.abs(z.w - w); hit = z; }
+    if (hit) return commit(T.eraseCmd(doc, hit));
+    const band = (row.kind === "GOGO" ? c.gogos : c.hides).find(z => w >= z.w0 && w <= z.w1); if (!band) return;   // 帯の中を押したら、始まりと終わりを両方
+    let d2 = doc;
+    for (const [at, on] of [[band.w1, 0], [band.w0, 1]]) { const name = row.kind === "GOGO" ? on ? "GOGOSTART" : "GOGOEND" : on ? "BARLINEOFF" : "BARLINEON", z = T.cmdAt(T.compile(d2, c.bars.length), at, name); if (z) d2 = T.eraseCmd(d2, z); }
+    return d2 !== doc && commit(d2);
+  }
+  if (chip) return editCmd(chip.cmd);
+  if (w < -.5 / grid) return;
+  if (pen === "MEASURE") {                 // 拍子は小節の頭だけ。線の少し手前なら次の小節
+    let bi = T.barAtW(c, Math.max(0, w)); if ((c.bars[bi].w + c.bars[bi].len - w) * ppw() < 20) bi++;
+    room(bi + 1); return setMeter(bi, val.MEASURE);
+  }
+  const n = nearNote(w), p = n ? head(n) : snapW(w), pw = n ? n.w : wOf(p), old = T.cmdAt(c, pw, pen);
+  if (pen === "LYRIC") return old ? editCmd(old) : askValue("LYRIC", "", v => addCmd(p, "LYRIC", v));
+  if (pen in val) { if (!old || old.value !== val[pen]) addCmd(p, pen, val[pen]); return; }
+  if (old) commit(T.eraseCmd(doc, old)); else addCmd(p, pen);
+}
+function setMode(m) {
+  if (m === mode) return; mode = m; closeAsk(); $("pal").hidden = m !== "note"; $("cmds").hidden = m !== "cmd";
+  document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.m === m)); wake();
 }
 
 /* ---- 再生 ---- */
@@ -131,6 +181,9 @@ function fit() {
   const topH = Math.max(40, Math.min(48, H * .118)), keyH = Math.max(56, Math.min(76, H * .175)), keyY = H - Math.max(sb - 3, 10) - keyH;
   const ruler = 22, songH = 16, gogoH = Math.max(24, Math.min(34, H * .085)), laneY = topH + ruler, songY = keyY - 10 - songH, gogoY = songY - 8 - gogoH;
   L = { W, H, r, pl, pr, topH, ruler, laneY, laneH: gogoY - laneY, gogoY, gogoH, songY, songH, keyY, keyH };
+  let y = laneY; const u = (songY - 5 - laneY) / ROWS.reduce((a, b) => a + b[1], 0);
+  L.rows = ROWS.map(([label, h, kind]) => { const z = { label, kind, y, h: h * u }; y += z.h; return z; }); L.lab = pl + 60;
+  $("app").classList.toggle("small", W - pl - pr < 740);
   L.nx = Math.round(pl + (W - pl - pr) * .38); L.nr = Math.min(23, L.laneH * .16);
   for (const [k, v] of Object.entries({ pl, pr, topH, keyY, keyH })) $("app").style.setProperty("--" + k, v + "px");
   wake();
@@ -157,21 +210,35 @@ const mmss = s => { const m = Math.floor(Math.max(0, s) / 60); return `${String(
 function draw() {
   const { W, H, topH, ruler, laneY, laneH, gogoY, gogoH, nr, nx } = L, my = laneY + laneH / 2, z = ppw();
   const X = w => nx + (w - view) * z, wl = view - (nx + 40) / z, wr = view + (W - nx + 40) / z;
-  g.setTransform(L.r, 0, 0, L.r, 0, 0); box(0, 0, W, H, C.bg);
-  box(0, topH, W, ruler, C.bg2); box(0, laneY, W, laneH, C.lane); box(0, gogoY, W, gogoH, "#11141b");
+  g.setTransform(L.r, 0, 0, L.r, 0, 0); box(0, 0, W, H, C.bg); box(0, topH, W, ruler, C.bg2);
+  if (mode === "cmd") return drawCmd(X, z, wl, wr);
+  box(0, laneY, W, laneH, C.lane); box(0, gogoY, W, gogoH, "#11141b");
   drawWave(X, my, laneH, z);
   for (const q of c.gogos) {
     const a = Math.max(-5, X(q.w0)), b = Math.min(W + 5, X(q.w1)); if (b <= a) continue;
     box(a, laneY, b - a, laneH, "#e2a13c1c"); box(a, gogoY + 4, b - a, gogoH - 8, "#e2a13c70");
     g.lineWidth = 1; g.strokeStyle = C.gogo; g.strokeRect(a, gogoY + 4, b - a, gogoH - 8);
   }
-  // 刻みと小節線
+  drawGrid(X, z, wl, wr, laneY, laneH, .45);
+  drawNotes(X, wl, wr, my, nr, !playing);
+  if (ring) { const a = X(ring.w); g.beginPath(); g.arc(a, my, nr * (1.25 + .5 * ring.k), 0, 7); g.lineWidth = 3; g.strokeStyle = "#fff"; g.stroke(); }
+  box(nx - 1, topH, 2, gogoY + gogoH - topH, C.now);
+  drawEnd();
+}
+function drawEnd() {
+  drawSong();
+  const s = playing ? playing.pos : secW(view);
+  $("mNo").textContent = `${at(view).bi + 1} 小節`; $("time").textContent = mmss(s);
+}
+// 刻みと小節線
+function drawGrid(X, z, wl, wr, laneY, laneH, al) {
+  const { topH, ruler } = L;
   const sub = GCOL[grid] || GCOL[64]; let lastX = -1e9;
   for (let bi = T.barAtW(c, Math.max(0, wl)); bi < c.bars.length && c.bars[bi].w < wr; bi++) {
     const b = c.bars[bi], n = slots(bi), x0 = X(b.w), wide = b.len * z;
     let m = 1; while (m < n && (n % m || wide / n * m < 5)) m++;     // 込み合うときは間引いて出す
     if (m < n) {
-      g.globalAlpha = .45;
+      g.globalAlpha = al;
       for (let k = m; k < n; k += m) {
         const f = k / n * b.len * 4, q = Math.abs(f - Math.round(f)) < 1e-6, h = q ? laneH : laneH * .34;
         box(X(b.w + k / n * b.len) - .5, laneY + laneH - h, 1, h, q ? "#ebebeb" : sub);
@@ -183,22 +250,50 @@ function draw() {
     text(String(bi + 1), x0 + 5, topH + 11, 11.5, C.fg);
     if (wide > 110) text(mmss(b.sec), x0 + 34, topH + 11.5, 9.5, C.dim, "left", 400);
   }
-  // 音符
+}
+function drawNotes(X, wl, wr, my, nr, grip) {
   const show = [];
   for (const n of c.notes) { if (n.w >= wl) break; if (n.end && n.end.w > wl) show.push(n); }
   for (let i = lower(c.notes, wl); i < c.notes.length && c.notes[i].w < wr; i++) show.push(c.notes[i]);
   for (const n of show.reverse()) {
     if (!n.end) { dot(g, X(n.w), my, nr, n.type); continue; }
     long(g, X(n.w), X(n.end.w), my, nr, n.type, n.count);
-    if (playing || n.broken) continue;
+    if (!grip || n.broken) continue;
     const x = X(n.end.w), h = nr * .82; g.beginPath(); g.roundRect(x - 7, my - h, 14, h * 2, 7); g.fillStyle = "#fff"; g.fill();
     box(x - 2.5, my - h * .5, 1.5, h, "#888"); box(x + 1.5, my - h * .5, 1.5, h, "#888");
   }
-  if (ring) { const a = X(ring.w); g.beginPath(); g.arc(a, my, nr * (1.25 + .5 * ring.k), 0, 7); g.lineWidth = 3; g.strokeStyle = "#fff"; g.stroke(); }
-  box(nx - 1, topH, 2, gogoY + gogoH - topH, C.now);
-  drawSong();
-  const s = playing ? playing.pos : secW(view);
-  $("mNo").textContent = `${at(view).bi + 1} 小節`; $("time").textContent = mmss(s);
+}
+// 命令編集: 段ごとに札と帯
+function drawCmd(X, z, wl, wr) {
+  const { W, rows, lab, nx, topH, laneY } = L, end = rows[6].y + rows[6].h, note = rows[2]; chips = [];
+  for (const q of rows) { box(0, q.y, W, q.h, q.kind ? "#11141b" : C.lane); box(0, q.y + q.h - 1, W, 1, C.line); }
+  drawGrid(X, z, wl, wr, laneY, end - laneY, .22);
+  g.globalAlpha = .32; drawNotes(X, wl, wr, note.y + note.h / 2, Math.min(15, note.h * .27), false); g.globalAlpha = 1;
+  const row = {}; for (const q of rows) if (q.kind) row[q.kind] = q;
+  for (const [list, q, col] of [[c.gogos, row.GOGO, C.gogo], [c.hides, row.BARLINE, "#6f7fa0"]]) for (const v of list) {
+    const a = Math.max(-5, X(v.w0)), b = Math.min(W + 5, X(v.w1)); if (b <= a) continue;
+    box(a, q.y + 4, b - a, q.h - 9, col + "70"); g.lineWidth = 1; g.strokeStyle = col; g.strokeRect(a, q.y + 4, b - a, q.h - 9);
+  }
+  const next = {}, lo = lower(c.cmds, wl - 3), list = [];
+  for (let i = lo; i < c.cmds.length && c.cmds[i].w < wr + 1; i++) list.push(c.cmds[i]);
+  // 右から描く。次の札にぶつかる所で切る
+  for (const v of list.reverse()) {
+    const x = X(v.w), kind = v.name.startsWith("GOGO") ? "GOGO" : v.name.startsWith("BAR") ? "BARLINE" : v.name, q = row[kind];
+    if (kind === "GOGO" || kind === "BARLINE") { box(x - 1, q.y + 2, 2, q.h - 5, "#c8c8c8"); continue; }
+    const gap = (next[kind] ?? 1e9) - x; if (gap < 1) continue; next[kind] = x;
+    if (gap > 14 && x < W && x > -400) {
+      g.font = `700 13px ${FONT}`; const t = v.value.replace(/\s*\/\s*/, "/"), w = Math.min(gap - 2, Math.max(24, g.measureText(t).width + 18));
+      g.beginPath(); g.roundRect(x, q.y + 3, w, q.h - 7, 6); g.fillStyle = "#2a3348"; g.fill(); g.strokeStyle = "#4a5876"; g.lineWidth = 1; g.stroke();
+      g.save(); g.beginPath(); g.rect(x, q.y, w - 2, q.h); g.clip(); text(t, x + 9, q.y + q.h / 2, 13, "#fff", "left", 700); g.restore();
+      chips.push({ x, w, y: q.y, h: q.h, cmd: v });
+    }
+    box(x - 1, q.y + 1, 2, q.h - 3, "#c8c8c8");
+  }
+  if (X(0) > lab - 60 && !T.cmdAt(c, 0, "BPMCHANGE")) text(num(c.bpm0), X(0) + 9, row.BPMCHANGE.y + row.BPMCHANGE.h / 2, 13, C.dim, "left", 700);
+  if (X(0) > lab - 60 && !T.cmdAt(c, 0, "MEASURE")) text("4/4", X(0) + 9, row.MEASURE.y + row.MEASURE.h / 2, 13, C.dim, "left", 700);
+  box(0, laneY, lab, end - laneY, C.bg2); for (const q of rows) { box(0, q.y + q.h - 1, lab, 1, C.line); if (q.label) text(q.label, L.pl + 2, q.y + q.h / 2, 11, C.dim); }
+  chips = chips.filter(q => q.x + q.w > lab);
+  box(nx - 1, topH, 2, end - topH, C.now); drawEnd();
 }
 function drawWave(X, my, h, z) {
   const pk = A.track.peaks; if (!pk) return;
@@ -246,6 +341,7 @@ function tick(t) {
 
 /* ---- 指 ---- */
 const HOLD = 420;
+document.querySelectorAll("#tabs button").forEach(b => b.addEventListener("pointerdown", e => { e.preventDefault(); if (!b.disabled) setMode(b.dataset.m); }));
 const down = (id, f) => $(id).addEventListener("pointerdown", e => { e.preventDefault(); A.wake(); $("pop").hidden = true; f(e); });
 down("play", () => playing ? stop() : play());
 down("undo", () => back(undo, redo)); down("redo", () => back(redo, undo));
@@ -253,6 +349,7 @@ down("auto", () => setAuto(!auto));
 function buttons() {
   $("undo").disabled = !undo.length; $("redo").disabled = !redo.length;
   [...$("pal").children].forEach((b, i) => b.classList.toggle("on", BRUSH[i] === brush));
+  [...$("cmds").children].forEach((b, i) => { const n = CMDS[i][0]; b.classList.toggle("on", n === pen); if (n in val) b.querySelector("small").textContent = n === "BPMCHANGE" ? shown(val[n]) : val[n]; });
 }
 for (const t of BRUSH) {
   const b = document.createElement("button"); b.className = "tile"; b.dataset.t = t;
@@ -266,6 +363,13 @@ for (const t of BRUSH) {
   $("pal").append(b);
 }
 
+for (const [n, a, b] of CMDS) {
+  const e = document.createElement("button"); e.className = "tile cmd"; e.dataset.c = n;
+  e.innerHTML = n === "del" ? '<svg viewBox="0 0 24 24"><path d="M9 5h11v14H9l-6-7zM12 9l5 6M17 9l-5 6"/></svg>' : b || n in val ? `<span>${a}</span><small>${b || ""}</small>` : `<small>${a}</small>`;
+  e.addEventListener("pointerdown", v => v.preventDefault()); e.addEventListener("click", () => { A.wake(); $("pop").hidden = true; closeAsk(); pickPen(n); });
+  $("cmds").append(e);
+}
+
 // 画面を回して出しているときは、指の位置も同じだけ回す
 let turn = false;
 const pt = e => turn ? { x: e.clientY, y: document.body.clientWidth - e.clientX } : { x: e.clientX, y: e.clientY };
@@ -276,6 +380,7 @@ function orient() {
   s.width = turn ? H + "px" : ""; s.height = turn ? W + "px" : ""; s.transform = turn ? `translateX(${W}px) rotate(90deg)` : "";
   fit();
 }
+const live2 = () => !$("ask").hidden && $("ask").dataset.stay === "1";   // 直しながら譜面を動かせる窓
 const fingers = new Map(); let drag = null, pinch = null;
 const songTo = x => go((x - L.pl) / (L.W - L.pl - L.pr) * songW(), true);
 const inBalloon = w => c.notes.find(n => n.type === "b" && w > n.w - 20 / ppw() && w < n.end.w + 20 / ppw());
@@ -285,17 +390,17 @@ function tailAt(x) {
   return c.notes.find(n => n.end && !n.broken && Math.abs(n.end.w - w) < d && Math.abs(n.end.w - w) < Math.abs(n.w - w) && !nearNote(w));
 }
 cv.addEventListener("pointerdown", e => {
-  e.preventDefault(); A.wake(); $("pop").hidden = true; closeAsk();
+  e.preventDefault(); A.wake(); $("pop").hidden = true; const asking = live2(); if (!asking) closeAsk();
   const { x, y } = pt(e); try { cv.setPointerCapture(e.pointerId); } catch (_) { } fingers.set(e.pointerId, { x, y });
   if (fingers.size === 2 && drag && drag.kind !== "song" && drag.kind !== "tail") {
     const [a, b] = [...fingers.values()]; letGo(); drag = null; pinch = { d: Math.abs(a.x - b.x) || 1, z: zoom }; aim = null; return;
   }
   if (fingers.size > 1 || y < L.topH) return;
-  const live = !!playing, song = y >= L.songY - 4, lane = y >= L.laneY && y < L.gogoY;
+  const live = !!playing, song = y >= L.songY - 4, lane = y >= L.laneY && y < (mode === "cmd" ? L.songY - 4 : L.gogoY), edit = lane && mode === "note" && !asking;
   if (live) stop();
-  const w = view + (x - L.nx) / ppw(), tail = lane && !live && tailAt(x), bal = lane && !live && !tail && inBalloon(w);
+  const w = view + (x - L.nx) / ppw(), tail = edit && !live && tailAt(x), bal = edit && !live && !tail && inBalloon(w);
   if (tail && blocked(tail.type)) return;
-  drag = { id: e.pointerId, live, lane, kind: song ? "song" : tail ? "tail" : "view", n: tail, base: doc, x, w: view, y, moved: false, v: 0, lx: x, t: e.timeStamp, t0: performance.now() };
+  drag = { id: e.pointerId, live, lane, asking, kind: song ? "song" : tail ? "tail" : "view", n: tail, base: doc, x, w: view, y, moved: false, v: 0, lx: x, t: e.timeStamp, t0: performance.now() };
   if (song) return songTo(x);
   if (bal && bal.end) { const d = drag; d.hold = setTimeout(() => { d.hold = 0; d.held = true; ring = null; askCount(bal); wake(); }, HOLD); ring = { w: bal.w, k: 0 }; wake(); }
 });
@@ -325,7 +430,7 @@ const lift = e => {
   if (d.kind === "tail" && d.moved) { const now = doc; doc = d.base; if (now !== doc) commit(now); return; }
   if (d.moved) return go(view + (e.timeStamp - d.t < 60 && Math.abs(d.v) > .4 ? d.v * .22 : 0));   // 弾いたら少し先まで
   if (d.live || e.type !== "pointerup") return;
-  if (d.lane) tapAt(d.x); else if (d.y < L.laneY) { const w = view + (d.x - L.nx) / ppw(); if (w >= 0) { aim = c.bars[T.barAtW(c, w)].w; wake(); } }
+  if (d.lane) { if (!d.asking) mode === "cmd" ? tapCmd(d.x, d.y) : tapAt(d.x); } else if (d.y < L.laneY) { const w = view + (d.x - L.nx) / ppw(); if (w >= 0) { aim = c.bars[T.barAtW(c, w)].w; wake(); } }
 };
 cv.addEventListener("pointerup", lift); cv.addEventListener("pointercancel", lift);
 for (const n of ["gesturestart", "contextmenu", "dblclick"]) document.addEventListener(n, e => e.preventDefault());
@@ -343,15 +448,36 @@ function pop(side, list, now, f) {
 const setGrid = v => { grid = v; $("grid").textContent = "1/" + v; wake(); };
 $("grid").onclick = () => pop("up", GRIDS.map(v => [v, "1/" + v]), grid, setGrid);
 $("rate").onclick = () => pop("down", RATES.map(v => [v, "×" + v.toFixed(2).replace(/0$/, "")]), rate, setRate);
-function closeAsk() { $("ask").hidden = true; }
-function ask(v, f) {
-  $("ask").innerHTML = `<button data-d="-1">−</button><input type="text" inputmode="numeric" maxlength="4"><button data-d="1">＋</button><button data-x>やめる</button><button class="pri">OK</button>`;
-  const i = $("ask").querySelector("input"); i.value = v; $("ask").hidden = false;
-  const num = () => Math.max(1, Math.min(9999, parseInt(i.value.normalize("NFKC"), 10) || v));
-  const ok = () => { i.blur(); closeAsk(); if (num() !== v) f(num()); };
-  $("ask").querySelectorAll("[data-d]").forEach(b => { b.onclick = () => { i.value = Math.max(1, num() + +b.dataset.d); }; });
-  $("ask").querySelector("[data-x]").onclick = () => { i.blur(); closeAsk(); }; $("ask").querySelector(".pri").onclick = ok;
-  i.onkeydown = e => { e.stopPropagation(); if (e.key === "Enter") ok(); };
+let onCancel = null;
+function closeAsk() { const f = onCancel; onCancel = null; $("ask").hidden = true; const i = $("ask").querySelector("input:focus"); if (i) i.blur(); if (f) f(); }
+// 値の窓。o: { label, step: ±で動く幅, sign: 符号の札, text: 文字, meter: 分子/分母, fix: 値を整える(だめなら null), live: 直すたびに呼ぶ, cancel }
+function ask(v, f, o = {}) {
+  closeAsk(); const el = $("ask"); el.dataset.stay = o.live ? "1" : "0";
+  const inp = (x, w) => `<input type="text" inputmode="${o.text ? "text" : o.step && o.step % 1 || o.fix ? "decimal" : "numeric"}" style="width:${w}px" value="${esc(String(x))}" autocomplete="off">`;
+  const [a, b] = o.meter ? String(v).split("/") : [];
+  el.innerHTML = (o.label ? `<b>${o.label}</b>` : "") + (o.sign ? "<button data-s>±</button>" : "") + (o.step ? "<button data-d=\"-1\">−</button>" : "") +
+    (o.meter ? inp(a, 64) + "<b>/</b>" + inp(b, 64) : inp(v, o.text ? 250 : 104)) + (o.step ? "<button data-d=\"1\">＋</button>" : "") + `<button data-x>やめる</button><button class="pri">OK</button>`;
+  el.hidden = false; onCancel = o.cancel || null;
+  const is = [...el.querySelectorAll("input")], raw = () => is.map(i => i.value.normalize(o.text ? "NFC" : "NFKC")).join("/");
+  const fix = o.fix || (s => { const n = parseInt(s, 10); return n >= 1 && n <= 9999 ? n : null; });
+  const get = () => fix(raw()), bad = () => { is.forEach(i => { i.classList.add("bad"); setTimeout(() => i.classList.remove("bad"), 600); }); };
+  const live = () => { const x = get(); if (o.live && x != null) o.live(x); };
+  const ok = () => { const x = get(); if (x == null) return bad(); onCancel = null; closeAsk(); if (o.live || String(x) !== String(v) || o.always) f(x); };
+  el.querySelectorAll("[data-d]").forEach(b => { b.onclick = () => { const x = get(); if (x == null) return bad(); const n = fix(num(+x + b.dataset.d * o.step)); if (n != null) { is[0].value = n; live(); } }; });
+  if (o.sign) el.querySelector("[data-s]").onclick = () => { const s = is[0].value.trim(); is[0].value = s[0] === "-" ? s.slice(1) : "-" + s; live(); };
+  el.querySelector("[data-x]").onclick = closeAsk; el.querySelector(".pri").onclick = ok;
+  is.forEach(i => { i.oninput = live; i.onfocus = () => { if (!o.text) i.select(); }; i.onkeydown = e => { e.stopPropagation(); if (e.key === "Enter" && !e.isComposing) ok(); }; });
+  if (o.text) is[0].focus();
+}
+const real = (s, ok = () => true) => { const t = String(s).trim(); return /^[-+]?(\d+\.?\d*|\.\d+)$/.test(t) && ok(+t) ? num(t) : null; };
+const KIND = {
+  SCROLL: { sign: true, step: .1, fix: s => real(s) }, BPMCHANGE: { step: 1, fix: s => real(s, x => x > 0) },
+  MEASURE: { meter: true, fix: s => T.meter(s) && s.replace(/\s/g, "") }, LYRIC: { text: true, always: true, fix: s => s.replace(/[\r\n]/g, " ").split("//")[0].trim() } };
+const askValue = (name, v, f) => ask(v, f, KIND[name]);
+// ☰ から曲ぜんたいの BPM・拍子・OFFSET。直すたびに譜面へ映し、やめたら戻す
+function adjust(label, v, o, make) {
+  const base = doc, set = x => { const d = make(base, x); if (!d || d === doc) return; const s = playing && playing.pos; if (playing) { A.stop(); playing = null; } use(d); if (s) play(s); };
+  ask(v, x => { set(x); const d = doc; doc = base; c = T.compile(doc, c.bars.length); if (T.build(d) !== T.build(base)) commit(d); else use(base); }, { ...o, label, live: set, cancel: () => { if (doc !== base) { if (playing) stop(); use(base); } } });
 }
 let tt = 0;
 function toast(s) { $("toast").textContent = s; $("toast").classList.add("on"); clearTimeout(tt); tt = setTimeout(() => $("toast").classList.remove("on"), 2600); }
@@ -360,7 +486,7 @@ const store = (k, v) => { try { localStorage.setItem("neotja-web-" + k, v); } ca
 let course = 0;
 function open(text, k = 0) {
   const d = T.parse(text, k); if (!d) { toast("#START が見つかりません"); return false; }
-  if (playing) stop(); course = k; undo = []; redo = []; doc = d; c = T.compile(doc, 40); view = 0; aim = null; buttons(); keep(); wake(); return true;
+  closeAsk(); if (playing) stop(); course = k; undo = []; redo = []; doc = d; c = T.compile(doc, 40); view = 0; aim = null; val.BPMCHANGE = num(c.bpm0); buttons(); keep(); wake(); return true;
 }
 const esc = s => s.replace(/[&<>"]/g, x => `&#${x.charCodeAt(0)};`);
 function sheet(html) { $("card").innerHTML = html; $("sheet").hidden = false; }
@@ -371,7 +497,24 @@ $("menu").onclick = () => {
   sheet(`<h2>${esc(c.title || "無題")}</h2>
     <label class="b pri">開く<input type="file" id="fOpen" multiple></label>
     ${list.length > 1 ? list.map((x, i) => `<button class="b${i === course ? " on" : ""}" data-k="${i}">${esc(x.name)} ★${esc(x.level)}</button>`).join("") : ""}
+    <div class="tri"><button class="b" id="fBpm">BPM</button><button class="b" id="fMeter">拍子</button><button class="b" id="fOff">OFFSET</button></div>
+    <button class="b" id="fInfo">曲の情報</button>
     <button class="b" id="fNew">新しい譜面</button>`);
+  const h = T.heads(doc), shut = f => () => { $("sheet").hidden = true; f(); };
+  $("fBpm").onclick = shut(() => adjust("BPM", num(c.bpm0), KIND.BPMCHANGE, (d, x) => T.setHead(d, "BPM", x)));
+  $("fOff").onclick = shut(() => adjust("OFFSET", num(c.offset), { sign: true, step: .01, fix: s => real(s) }, (d, x) => T.setHead(d, "OFFSET", x)));
+  $("fMeter").onclick = shut(() => { const m = T.cmdAt(c, 0, "MEASURE"); ask(m ? m.value : "4/4", v => setMeter(0, v), { ...KIND.MEASURE, label: "拍子" }); });
+  $("fInfo").onclick = () => {
+    const cs = [["Easy", "かんたん"], ["Normal", "ふつう"], ["Hard", "むずかしい"], ["Oni", "おに"], ["Edit", "裏"]], now = list[course] ? list[course].name : "おに";
+    sheet(`<label class="f"><span>TITLE</span><input id="iT" value="${esc(h.TITLE || "")}"></label><label class="f"><span>SUBTITLE</span><input id="iS" value="${esc(h.SUBTITLE || "")}"></label>
+      <label class="f"><span>COURSE</span><select id="iC">${cs.map(([v, n]) => `<option value="${v}"${n === now ? " selected" : ""}>${n}</option>`).join("")}</select></label>
+      <label class="f"><span>LEVEL</span><input id="iL" inputmode="numeric" value="${esc(h.LEVEL || "")}"></label>
+      <div class="two"><button class="b" id="no">やめる</button><button class="b pri" id="yes">OK</button></div>`);
+    $("no").onclick = shut(() => { });
+    $("yes").onclick = shut(() => { let d = doc; const one = s => s.replace(/[\r\n]/g, " ").trim();
+      for (const [k, v, was] of [["COURSE", $("iC").value, cs.find(x => x[1] === now)?.[0]], ["LEVEL", one($("iL").value.normalize("NFKC")), h.LEVEL || ""], ["SUBTITLE", one($("iS").value), h.SUBTITLE || ""], ["TITLE", one($("iT").value), h.TITLE || ""]]) if (v !== was) d = T.setHead(d, k, v);
+      if (d !== doc) commit(d); });
+  };
   $("fOpen").onchange = e => files([...e.target.files]);
   $("card").querySelectorAll("[data-k]").forEach(b => { b.onclick = () => { open(text, +b.dataset.k); $("sheet").hidden = true; }; });
   $("fNew").onclick = () => { sheet(`<h2>今の譜面を消して、新しく作りますか？</h2><button class="b pri" id="yes">新しく作る</button><button class="b" id="no">やめる</button>`);
@@ -388,7 +531,7 @@ async function files(list) {
 
 /* PC で試すとき用 */
 addEventListener("keydown", e => {
-  if (!$("sheet").hidden || !$("ask").hidden || e.ctrlKey && !/^[zy]$/i.test(e.key)) return;
+  if (!$("sheet").hidden || !$("ask").hidden && e.target.closest("#ask") || e.ctrlKey && !/^[zy]$/i.test(e.key)) return;
   const f = { arrowleft: () => go(Math.max(0, (aim ?? view) - 1 / grid)), arrowright: () => go((aim ?? view) + 1 / grid), " ": () => playing ? stop() : play(),
     z: () => e.ctrlKey && back(undo, redo), y: () => e.ctrlKey && back(redo, undo) }[e.key.toLowerCase()];
   if (f) { e.preventDefault(); f(); }
@@ -399,4 +542,4 @@ setAuto(auto);
 if (!saved || !open(saved.text, saved.course)) open(SAMPLE);
 new ResizeObserver(orient).observe(document.body); addEventListener("orientationchange", () => setTimeout(orient, 200)); orient();
 // 試験から中を見るための口
-window.neo = { get s() { return { doc, c, view, aim, ppw: ppw(), grid, playing, undo: undo.length, L, brush, auto, rate, turn, se: A.loaded(), peaks: A.track.peaks && A.track.peaks.length }; }, text: () => T.build(doc), open, setGrid, files, draw };
+window.neo = { get s() { return { doc, c, view, aim, ppw: ppw(), grid, playing, undo: undo.length, L, brush, auto, rate, turn, mode, pen, val, chips, se: A.loaded(), peaks: A.track.peaks && A.track.peaks.length }; }, text: () => T.build(doc), open, setGrid, files, draw };

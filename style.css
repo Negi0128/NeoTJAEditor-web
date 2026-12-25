@@ -20,7 +20,7 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.2;stroke
 .chip{height:36px;min-width:52px;padding:0 10px;flex:none;background:var(--panel);border:1px solid var(--line);border-radius:12px;font-size:14px}
 #keys{position:absolute;left:var(--pl);right:var(--pr);top:var(--keyY);height:var(--keyH);display:flex;gap:7px}
 #play{flex:none;height:100%;aspect-ratio:1;border-radius:50%;background:var(--acc)}#play svg{width:30px;height:30px;fill:#fff;stroke:none}
-#pal{flex:1;display:flex;gap:7px;min-width:0}
+#pal,#cmds{flex:1;display:flex;gap:7px;min-width:0}
 .tile{flex:1;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:13px;height:100%}
 .tile canvas{position:static;width:58px;height:42px;max-width:100%;object-fit:contain;pointer-events:none}
 .side{flex:none;width:62px;font-size:15px}#grid{color:#ffcd3c}
@@ -29,7 +29,7 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.2;stroke
 #pop{position:absolute;right:var(--pr);background:#161b27;border:1px solid var(--line);border-radius:14px;padding:8px;display:grid;grid-template-columns:repeat(4,62px);gap:6px;box-shadow:0 8px 30px #000a}
 #pop.up{bottom:calc(100% - var(--keyY) + 8px)}#pop.down{top:calc(var(--topH) + 4px);right:calc(var(--pr) + 120px)}
 #pop button{height:46px;border-radius:10px;background:var(--panel);font-size:15px}#pop .on{background:#2b3f66}
-#ask{position:absolute;left:50%;transform:translateX(-50%);top:calc(var(--topH) + 6px);background:#161b27;border:1px solid var(--acc);border-radius:16px;padding:9px;display:flex;gap:8px;box-shadow:0 8px 30px #000c}
+#ask{position:absolute;width:max-content;max-width:calc(100% - 20px);white-space:nowrap;left:50%;transform:translateX(-50%);top:calc(var(--topH) + 6px);background:#161b27;border:1px solid var(--acc);border-radius:16px;padding:9px;display:flex;gap:8px;box-shadow:0 8px 30px #000c}
 #ask button{height:46px;min-width:56px;padding:0 14px;border-radius:10px;background:var(--panel);font-size:15px}#ask .pri{background:var(--acc);color:#fff}
 #ask input{height:46px;width:110px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--fg);font:600 20px system-ui;text-align:center;user-select:text;-webkit-user-select:text}
 #sheet{position:absolute;inset:0;background:#0009;display:grid;place-items:center}
@@ -39,5 +39,10 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.2;stroke
 #card .b input[type=file]{position:absolute;inset:0;opacity:0;font-size:40px;width:100%;height:100%}
 #card input[type=number]{height:48px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--fg);font:600 22px system-ui;padding:0 14px;width:100%;user-select:text;-webkit-user-select:text}
 #card .on{background:#2b3f66}#card .pri{background:var(--acc);color:#fff}
+.cmd{align-content:center;gap:5px;font-size:10px;line-height:1.15;color:#a9b4cf}.cmd small{font-size:14.5px;font-weight:700;color:#fff;max-width:100%;overflow:hidden;white-space:nowrap}.cmd span+small:empty{display:none}
+#ask b{align-self:center;font-size:14px;color:var(--dim);padding:0 4px;white-space:nowrap}#ask input.bad{border-color:var(--don)}
+.tri{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.f{display:grid;grid-template-columns:92px 1fr;align-items:center;font-size:13px;color:var(--dim)}.f input,.f select{height:44px;min-width:0;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--fg);font:600 16px system-ui;padding:0 12px;user-select:text;-webkit-user-select:text}
+.small #keys,.small #pal,.small #cmds{gap:4px}.small .side{width:50px}.small .cmd{font-size:8.5px}.small .cmd small{font-size:13px}
 #toast{position:absolute;left:50%;top:10px;transform:translateX(-50%);background:#2b3a58;padding:11px 18px;border-radius:12px;opacity:0;transition:opacity .2s;pointer-events:none;font-size:13px;max-width:80%;line-height:1.4}
 #toast.on{opacity:1}

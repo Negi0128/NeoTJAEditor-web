@@ -12,7 +12,7 @@
 <div id="app">
   <canvas id="cv"></canvas>
   <div id="top">
-    <div id="tabs"><button class="on">音符編集</button><button disabled>命令編集</button><button disabled>プレビュー</button></div>
+    <div id="tabs"><button class="on" data-m="note">音符編集</button><button data-m="cmd">命令編集</button><button data-m="play" disabled>プレビュー</button></div>
     <div id="pos"><b id="mNo"></b><span id="time"></span></div>
     <button id="auto" class="chip on">オート</button>
     <button id="rate" class="chip">×1.0</button>
@@ -23,6 +23,7 @@
   <div id="keys">
     <button id="play"><svg viewBox="0 0 24 24"><path id="playIcon" d="M8 5v14l11-7z"/></svg></button>
     <div id="pal"></div>
+    <div id="cmds" hidden></div>
     <button id="sel" class="tile side" disabled><svg viewBox="0 0 24 24"><path stroke-dasharray="4 3" d="M4 4h16v16H4z"/></svg></button>
     <button id="grid" class="tile side">1/16</button>
   </div>

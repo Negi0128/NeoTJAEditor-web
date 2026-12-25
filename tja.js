@@ -95,6 +95,7 @@ export function heads(doc) {
   return h;
 }
 
+const CMDS = new Set(["SCROLL", "BPMCHANGE", "MEASURE", "GOGOSTART", "GOGOEND", "BARLINEON", "BARLINEOFF", "LYRIC"]);
 const ints = s => String(s || "").split(/[,\s]+/).map(Number).filter(x => x > 0);
 const TYPE = { 1: "d", 2: "k", 3: "D", 4: "K", A: "D", B: "K", 5: "r", 6: "R", 7: "b", 9: "b" };
 export const isLong = t => t === "r" || t === "R" || t === "b";
@@ -105,9 +106,9 @@ export const isLong = t => t === "r" || t === "R" || t === "b";
 export function compile(doc, until = 0) {
   const h = heads(doc);
   let bpm = parseFloat(h.BPM) || 120, scroll = 1, len = 1, next = null, sec = 0, w = 0;
-  let show = true, active = true, gogo = null, open = null, balloon = 0;
+  let show = true, active = true, gogo = null, hide = null, open = null, balloon = 0;
   const counts = ints(h.BALLOONNOR || h.BALLOON);
-  const bars = [], notes = [], tags = [], gogos = [];
+  const bars = [], notes = [], cmds = [], gogos = [], hides = [];
   let branched = false;
 
   const run = (m, mi) => {
@@ -122,7 +123,7 @@ export function compile(doc, until = 0) {
       Object.assign(bar, { len, sec, bpm, scroll, show });
       segs.push({ p: 0, sec, bpm });
     };
-    const mark = (raw, i) => {
+    const mark = (raw, i, k) => {
       const c = bare(raw).match(/^#([A-Za-z]+)\s*(.*)$/);
       if (!c) return;
       const name = c[1].toUpperCase(), v = parseFloat(c[2]);
@@ -130,23 +131,23 @@ export function compile(doc, until = 0) {
       if (name === "BRANCHEND") { active = true; return; }
       if (name === "N" || name === "E" || name === "M") { active = name === "N"; return; }
       if (!active) return;
-      const tag = (kind, text) => tags.push({ kind, text, w: w + i / N * len });
+      if (CMDS.has(name)) cmds.push({ name, value: c[2].trim(), w: w + i / N * len, mi, i, N, k });
       if (name === "MEASURE") {
         const [a, b] = c[2].split("/").map(Number);
-        if (a > 0 && b > 0) { if (i === 0) len = a / b; else next = a / b; tag("bpm", c[2].trim()); }
-      } else if (name === "BPMCHANGE" && v > 0) { bpm = v; if (opened) segs.push({ p: i / N, sec, bpm }); tag("bpm", "BPM " + v); }
-      else if (name === "SCROLL" && isFinite(v)) { scroll = v; tag("scroll", String(v)); }
+        if (a > 0 && b > 0) { if (i === 0) len = a / b; else next = a / b; }
+      } else if (name === "BPMCHANGE" && v > 0) { bpm = v; if (opened) segs.push({ p: i / N, sec, bpm }); }
+      else if (name === "SCROLL" && isFinite(v)) { scroll = v; }
       else if (name === "DELAY" && isFinite(v)) { sec += v; if (opened) segs.push({ p: i / N, sec, bpm }); }
       else if (name === "GOGOSTART") { if (!gogo) gogo = { w0: w + i / N * len, s0: sec }; }
       else if (name === "GOGOEND") { if (gogo) { gogos.push({ ...gogo, w1: w + i / N * len, s1: sec }); gogo = null; } }
-      else if (name === "BARLINEOFF") show = false;
-      else if (name === "BARLINEON") show = true;
+      else if (name === "BARLINEOFF") { show = false; if (hide == null) hide = w + i / N * len; }
+      else if (name === "BARLINEON") { show = true; if (hide != null) { hides.push({ w0: hide, w1: w + i / N * len }); hide = null; } }
     };
-    while (k < m.marks.length && m.marks[k].i === 0) mark(m.marks[k++].raw, 0);
+    while (k < m.marks.length && m.marks[k].i === 0) mark(m.marks[k].raw, 0, k++);
     if (!active) return;
     start();
     for (let i = 0; i <= m.notes.length; i++) {
-      while (k < m.marks.length && m.marks[k].i === i) { go(i); mark(m.marks[k++].raw, i); }
+      while (k < m.marks.length && m.marks[k].i === i) { go(i); mark(m.marks[k].raw, i, k++); }
       const ch = m.notes[i];
       if (ch === undefined || ch === "0") continue;
       go(i);
@@ -167,15 +168,18 @@ export function compile(doc, until = 0) {
 
   doc.measures.forEach(run);
   if (open) { open.end = { w: open.w, sec: open.sec }; open.broken = true; }
-  active = true;
   const written = bars.length, end = w;
   // 書いてある所の後ろも、空の小節として続ける(置いたときに本物になる)
   if (next != null) { len = next; next = null; }
-  len = Math.max(len, 1 / 4);
+  const pad = [];                             // 本物にするとき、頭に足す行
+  if (len < 1 / 4) { len = 1; pad.push("#MEASURE 4/4"); }
+  // #END の手前に溜まっている行も効かせる(mi は -1、k は tail の番号)
+  if (doc.tail.length) run({ notes: "", marks: doc.tail.map(raw => ({ i: 0, raw })) }, -1);
+  if (!active) { active = true; pad.push("#BRANCHEND"); }
   while (bars.length < Math.max(until, written + 8) || sec < 10) run({ notes: "", marks: [] }, -1);
   if (gogo) gogos.push({ ...gogo, w1: w, s1: sec });
-  if (!tags.some(t => t.w === 0 && t.text.startsWith("BPM"))) tags.unshift({ kind: "bpm", text: "BPM " + bars[0].bpm, w: 0 });
-  return { bars, notes, tags, gogos, written, endW: end, branched, balloons: counts,
+  if (hide != null) hides.push({ w0: hide, w1: w });
+  return { bars, notes, cmds, gogos, hides, pad, bpm0: parseFloat(h.BPM) || 120, written, endW: end, branched, balloons: counts,
     offset: parseFloat(h.OFFSET) || 0, title: h.TITLE || "", wave: h.WAVE || "" };
 }
 
@@ -227,7 +231,7 @@ function solid(doc, c, bi) {
   const ms = doc.measures.slice();
   if (ms.length && ms[ms.length - 1].open) ms[ms.length - 1] = { ...ms[ms.length - 1], open: false };
   // #END の手前に溜まっていた行は、足した小節の頭へ付く(元と同じ並び)
-  let marks = doc.tail.map(raw => ({ i: 0, raw }));
+  let marks = [...doc.tail, ...c.pad].map(raw => ({ i: 0, raw }));
   for (let k = c.written; k <= bi; k++) { ms.push({ notes: "0", marks, n0: 1, open: false }); marks = []; }
   return { doc: { ...doc, measures: ms, tail: [] }, mi: ms.length - 1 };
 }
@@ -294,4 +298,112 @@ export function placeLong(doc, c, from, to, type, count) {
     doc = setBalloons(doc, list);
   }
   return doc;
+}
+
+/* ---- 命令。cmd は compile の cmds の1つ ---- */
+const line = (name, value, old = "") => {
+  const s = value === "" || value == null ? "#" + name : `#${name} ${value}`, k = old.indexOf("//");
+  return k < 0 ? s : s + " " + old.slice(k);
+};
+const nameOf = raw => (bare(raw).match(/^#([A-Za-z]+)/) || [])[1]?.toUpperCase();
+function setMarks(doc, mi, f) {
+  if (mi < 0) return { ...doc, tail: f(doc.tail.map(raw => ({ i: 0, raw }))).map(x => x.raw) };
+  const ms = doc.measures.slice(); ms[mi] = narrow({ ...ms[mi], marks: f(ms[mi].marks) }); return { ...doc, measures: ms }; }
+export const cmdAt = (c, w, name) => c.cmds.find(x => x.name === name && Math.abs(x.w - w) < EPS);
+// 同じ所に同じ命令があれば値だけ替える
+export function setCmd(doc, c, at, name, value) {
+  const w = c.bars[at.bi].w + at.a / at.b * c.bars[at.bi].len, old = cmdAt(c, w, name);
+  if (old) return changeCmd(doc, old, value);
+  const s = solid(doc, c, at.bi), g = gcd(at.a, at.b) || 1, ms = s.doc.measures.slice();
+  const m = ms[s.mi] = widen(ms[s.mi], at.b / g), i = m.notes.length * at.a / at.b;
+  return setMarks({ ...s.doc, measures: ms }, s.mi, list => {
+    // 終わりの印は同じ所のほかの命令より先に(終わって、また始まる)。分岐の行よりは後ろ
+    let k = list.findIndex(x => x.i > i); if (k < 0) k = list.length;
+    if (name === "GOGOEND" || name === "BARLINEON") while (k > 0 && list[k - 1].i === i && CMDS.has(nameOf(list[k - 1].raw))) k--;
+    return [...list.slice(0, k), { i, raw: line(name, value) }, ...list.slice(k)];
+  });
+}
+export const changeCmd = (doc, cmd, value) => setMarks(doc, cmd.mi, l => l.map((x, k) => k === cmd.k ? { ...x, raw: line(cmd.name, value, x.raw) } : x));
+export const eraseCmd = (doc, cmd) => setMarks(doc, cmd.mi, l => l.filter((_, k) => k !== cmd.k));
+
+/* ---- 拍子。音符と命令の位置は1つも動かさず、小節線だけを引き直す(Neo と同じ) ---- */
+const abs = x => x < 0n ? -x : x;
+const G = (a, b) => { a = abs(a); while (b) [a, b] = [b, a % b]; return a || 1n; };
+const F = (n, d) => { const g = G(n, d); return { n: n / g, d: d / g }; };
+const add = (x, y) => F(x.n * y.d + y.n * x.d, x.d * y.d), sub = (x, y) => F(x.n * y.d - y.n * x.d, x.d * y.d);
+const mul = (x, y) => F(x.n * y.n, x.d * y.d), div = (x, y) => F(x.n * y.d, x.d * y.n), lt = (x, y) => x.n * y.d < y.n * x.d;
+export function meter(s) {
+  const m = String(s).replace(/\s/g, "").match(/^(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)$/);
+  if (!m) return null;
+  const big = x => { const [a, b = ""] = x.split("."); return F(BigInt(a + b), 10n ** BigInt(b.length)); }, a = big(m[1]), b = big(m[2]);
+  return a.n > 0n && b.n > 0n ? div(a, b) : null;
+}
+// 小節ごとの長さ(4/4 = 1)
+function lengths(doc) {
+  let len = F(1n, 1n), next = null; const out = [];
+  for (const m of doc.measures) {
+    if (next) { len = next; next = null; }
+    for (const k of m.marks) if (nameOf(k.raw) === "MEASURE") { const v = meter(bare(k.raw).slice(8)); if (v) { if (k.i === 0) len = v; else next = v; } }
+    out.push(len);
+  }
+  return { out, next };
+}
+// 小節 bi から value(null なら、そこにある拍子を消す)。次に拍子が書いてある小節の手前まで組み直す
+export function setMeasure(doc, c, bi, value) {
+  if (c.branched) return null;
+  const s = solid(doc, c, bi), mi = s.mi; doc = s.doc;
+  const old = lengths(doc).out, isM = k => nameOf(k.raw) === "MEASURE", head = k => isM(k) && k.i === 0;
+  const len = value == null ? mi ? old[mi - 1] : F(1n, 1n) : meter(value);
+  if (!len) return null;
+  let e = mi, cut = false;                    // e: 手を付けない最初の小節
+  for (; e < doc.measures.length; e++) {
+    const mk = doc.measures[e].marks;
+    if (e > mi && mk.some(head)) { cut = true; break; }
+    if (mk.some(k => isM(k) && k.i > 0)) { if (e === mi) return null; cut = true; break; }
+  }
+  const items = [], dens = []; let at = F(0n, 1n);
+  for (let k = mi; k < e; k++) {
+    const m = doc.measures[k], N = BigInt(Math.max(1, m.notes.length)), pos = i => add(at, mul(old[k], F(BigInt(i), N)));
+    let j = 0;
+    for (let i = 0; i <= m.notes.length; i++) {
+      for (; j < m.marks.length && m.marks[j].i === i; j++) if (!(k === mi && head(m.marks[j]))) items.push({ p: pos(i), raw: m.marks[j].raw });
+      if (i < m.notes.length && m.notes[i] !== "0") items.push({ p: pos(i), ch: m.notes[i] });
+    }
+    const end = add(at, old[k]); dens.push({ a: at, b: end, v: div(F(N, 1n), old[k]) }); at = end;
+  }
+  if (!cut) for (const raw of doc.tail) items.push({ p: at, raw });
+  const total = at, out = []; let p = F(0n, 1n), q = 0, dq = 0;
+  while (lt(p, total)) {
+    let span = len, end = add(p, len), marks = [];
+    if (cut && lt(total, end)) { end = total; span = sub(total, p); marks.push({ i: 0, raw: line("MEASURE", `${span.n}/${span.d}`) }); }
+    else if (!out.length && value != null) marks.push({ i: 0, raw: line("MEASURE", value) });
+    const take = []; while (q < items.length && lt(items[q].p, end)) { const x = items[q++]; take.push({ ...x, f: div(sub(x.p, p), span) }); }
+    let N = 1n; for (const x of take) { N = N / G(N, x.f.d) * x.f.d; if (N > 262144n) return null; }
+    while (dq < dens.length && !lt(p, dens[dq].b)) dq++;
+    let v = F(0n, 1n); for (let k = dq; k < dens.length && lt(dens[k].a, end); k++) if (lt(v, dens[k].v)) v = dens[k].v;
+    v = mul(v, span); if (take.some(x => x.ch) && v.d === 1n && v.n > 0n) { const M = N / G(N, v.n) * v.n; if (M <= 262144n) N = M; }
+    const chars = Array(Number(N)).fill("0");
+    for (const x of take) { const i = Number(x.f.n * (N / x.f.d)); if (x.ch) chars[i] = x.ch; else marks.push({ i, raw: x.raw }); }
+    out.push({ notes: chars.join(""), marks, n0: Number(N), open: false }); p = end;
+  }
+  const rest = items.slice(q).map(x => x.raw), ms = [...doc.measures.slice(0, mi), ...out, ...doc.measures.slice(e)];
+  let tail = doc.tail;
+  if (e < doc.measures.length) {              // 手を付けない側は、元の長さのまま始まる
+    const m = ms[mi + out.length], keep = m.marks.some(head) ? [] : [{ i: 0, raw: line("MEASURE", `${old[e].n}/${old[e].d}`) }];
+    ms[mi + out.length] = { ...m, marks: [...rest.map(raw => ({ i: 0, raw })), ...keep, ...m.marks] };
+  } else tail = rest;
+  return { ...doc, measures: ms, tail };
+}
+
+/* ---- 見出し ---- */
+export function setHead(doc, key, value) {
+  const pre = doc.pre.slice(), own = /^(COURSE|LEVEL)$/.test(key), at = new RegExp(`^\\s*${key}:`, "i");
+  let body = false, hit = -1, course = -1;
+  pre.forEach((raw, i) => {
+    const l = bare(raw);
+    if (/^#START\b/i.test(l)) body = true; else if (/^#END\b/i.test(l)) { body = false; if (own) hit = -1; }
+    else if (!body) { if (/^COURSE:/i.test(l)) { course = i; if (key === "LEVEL") hit = -1; } if (at.test(raw)) hit = i; }
+  });
+  if (hit >= 0) pre[hit] = `${key}:${value}`; else pre.splice(own ? key === "LEVEL" && course >= 0 ? course + 1 : pre.length - 1 : 0, 0, `${key}:${value}`);
+  return { ...doc, pre };
 }

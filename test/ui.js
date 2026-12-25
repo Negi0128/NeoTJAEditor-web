@@ -43,3 +43,31 @@ export async function sound() {
   const t = performance.now(); for (let i = 0; i < 100; i++) neo.draw(); o.drawMs = (performance.now() - t) / 100;
   return o;
 }
+const pen = n => $("cmds").querySelector(`[data-c=${n}]`).click(), rowY = k => { const r = neo.s.L.rows.find(z => z.kind === k); return r.y + r.h / 2; };
+const say = async (...v) => { const i = $("ask").querySelectorAll("input"); v.forEach((x, k) => { i[k].value = x; i[k].dispatchEvent(new Event("input", { bubbles: true })); }); $("ask").querySelector(".pri").click(); await wait(30); };
+const full = () => neo.text().split("#START\n")[1].split("#END")[0].trim().replace(/\n/g, " ");
+export async function cmds() {
+  const o = {}; await wait(200);
+  neo.open("TITLE:t\nBPM:120\nOFFSET:0\nCOURSE:Oni\nLEVEL:1\n#START\n1000200010002000,\n1000100010001000,\n0,\n#END\n"); await wait(200);
+  document.querySelector("#tabs [data-m=cmd]").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true })); await wait(60);
+  const mid = neo.s.L.rows[2].y + 10;
+  pen("GOGOSTART"); pen("SCROLL"); await wait(20); o.noAsk = $("ask").hidden; pen("SCROLL"); await say("1.5"); await tap(.25, mid); o.scroll = full();
+  const chip = async n => { neo.draw(); const q = neo.s.chips.find(z => z.cmd.name === n); ev("pointerdown", cv, q.x + 8, q.y + q.h / 2); ev("pointerup", cv, q.x + 8, q.y + q.h / 2); await wait(30); };
+  await chip("SCROLL"); $("ask").querySelector("[data-s]").click(); $("ask").querySelector(".pri").click(); await wait(30); o.minus = full();
+  await chip("SCROLL"); $("ask").querySelector("input").value = "abc"; $("ask").querySelector(".pri").click(); o.bad = !$("ask").hidden; $("ask").querySelector("[data-x]").click();
+  pen("GOGOSTART"); await tap(.5, mid); pen("GOGOEND"); await tap(1.5, mid); o.gogo = [full(), neo.s.c.gogos.map(z => [z.w0, z.w1])];
+  pen("LYRIC"); await tap(0, mid); await say("きみの声が"); await tap(1, mid); await say(""); o.lyric = full();
+  pen("del"); await tap(1, rowY("GOGO")); o.delBand = full(); await chip("LYRIC"); await chip("SCROLL"); o.del = full();
+  pen("MEASURE"); pen("MEASURE"); await say("3", "4"); await tap(.1, mid); o.measure = [full(), neo.s.c.notes.map(n => n.sec).join()];
+  await chip("MEASURE"); await say("4", "4"); o.back = [full(), neo.s.c.notes.map(n => n.sec).join()];
+  pen("BPMCHANGE"); pen("BPMCHANGE"); await say("170.25"); await tap(1, mid); o.bpm = [full(), $("cmds").querySelector("[data-c=BPMCHANGE]").innerText]; btn("undo"); o.undo = full();
+  // ☰ の BPM・OFFSET は、やめたら戻る
+  const h = k => neo.text().match(new RegExp(k + ":.*"))[0]; $("menu").click(); $("fOff").click(); $("ask").querySelector("[data-d='-1']").click(); o.offLive = h("OFFSET"); $("ask").querySelector("[data-x]").click(); o.offBack = h("OFFSET");
+  $("menu").click(); $("fBpm").click(); await say("150"); o.bpmHead = h("BPM"); const u = neo.s.undo; btn("undo"); o.bpmUndo = [h("BPM"), u - neo.s.undo];
+  $("menu").click(); $("fInfo").click(); $("iT").value = "あ"; $("iL").value = "8"; $("yes").click(); o.info = [h("TITLE"), h("LEVEL"), h("COURSE")];
+  return o;
+}
+export async function show() {
+  neo.open("TITLE:サンプル\nBPM:170\nCOURSE:Oni\nLEVEL:9\n#START\n#LYRIC きみの声が\n1011\n#SCROLL 1.25\n2010\n#GOGOSTART\n10202010,\n#MEASURE 3/4\n#BPMCHANGE 185\n#BARLINEOFF\n3000\n#SCROLL 2\n#LYRIC\n50000008,\n#BARLINEON\n#MEASURE 4/4\n1011201010222010,\n#GOGOEND\n#END\n");
+  document.querySelector("#tabs [data-m=cmd]").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true })); pen("SCROLL"); await wait(200); return 1;
+}

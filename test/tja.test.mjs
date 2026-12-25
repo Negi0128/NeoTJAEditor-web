@@ -1,4 +1,4 @@
-// node test/tja.test.mjs [譜面のフォルダ]  … 譜面は読むだけ
+// node test/tja.test.mjs [譜面のフォルダ] [何番目/いくつに分けるか 例 0/4]  … 譜面は読むだけ
 import fs from "fs"; import path from "path"; import assert from "assert";
 import * as T from "../tja.js";
 const squash = s => s.replace(/\/\/.*$/gm, "").replace(/\s+/g, "");
@@ -20,11 +20,35 @@ const shape = c => c.notes.map(n => [n.type, +n.sec.toFixed(6), n.bpm, n.scroll,
   assert.equal(T.compile(f).written, 7);
   assert.ok(T.build(f).includes("030,\n#END"));
 }
+// 命令
+const cs = c => c.cmds.filter(x => x.name !== "MEASURE").map(x => x.name + x.value + x.w.toFixed(6)).join("|");
+{
+  const src = "TITLE:a\nBPM:120\nCOURSE:Oni\nLEVEL:9\n#START\n1020,\n1111,\n2000,\n#MEASURE 2/4\n10,\n#END\n";
+  const d = T.parse(src), c = T.compile(d);
+  let e = T.setCmd(d, c, { bi: 0, a: 3, b: 16 }, "SCROLL", "1.5"), ce = T.compile(e);
+  assert.ok(T.build(e).includes("100\n#SCROLL 1.5\n0000020000000,"), T.build(e));
+  assert.equal(ce.notes[1].scroll, 1.5);
+  assert.equal(T.build(T.eraseCmd(e, ce.cmds[0])), src);
+  assert.equal(T.compile(T.setCmd(e, ce, { bi: 0, a: 3, b: 16 }, "SCROLL", "2")).cmds.length, 2);
+  e = T.setCmd(d, c, { bi: 1, a: 0, b: 1 }, "LYRIC", ""); assert.ok(T.build(e).includes("\n#LYRIC\n1111,"));
+  e = T.setCmd(d, c, { bi: 0, a: 0, b: 1 }, "GOGOSTART"); e = T.setCmd(e, T.compile(e), { bi: 2, a: 0, b: 1 }, "GOGOSTART"); e = T.setCmd(e, T.compile(e), { bi: 2, a: 0, b: 1 }, "GOGOEND");
+  assert.equal(T.compile(e).gogos.length, 2);
+  e = T.setMeasure(d, c, 0, "3/4"); assert.ok(T.build(e).includes("#START\n#MEASURE 3/4\n102,\n011,\n112,\n0,\n#MEASURE 2/4\n10,"), T.build(e));
+  assert.equal(shape(T.compile(e)), shape(c));
+  assert.equal(shape(T.compile(T.setMeasure(e, T.compile(e), 0, null))), shape(c));
+  assert.equal(T.heads(T.setHead(d, "OFFSET", "-1.2")).OFFSET, "-1.2"); assert.equal(T.heads(T.setHead(d, "LEVEL", "7")).LEVEL, "7");
+}
 const dir = process.argv[2];
 if (dir) {
   const files = [];
   (function walk(d) { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (/\.tja$/i.test(p)) files.push(p); } })(dir);
-  let n = 0, edits = 0, bad = [], slow = 0; const t0 = Date.now(); let seed = 1; const rnd = k => (seed = seed * 48271 % 2147483647) % k;
+  const near = (a, b) => {
+    if (a.notes.length !== b.notes.length) return "数"; if (a.cmds.filter(x => x.name !== "MEASURE").length !== b.cmds.filter(x => x.name !== "MEASURE").length) return "命令の数";
+    for (let i = 0; i < a.notes.length; i++) { const p = a.notes[i], q = b.notes[i]; if (p.type !== q.type || Math.abs(p.sec - q.sec) > 1e-6 || p.bpm !== q.bpm || p.scroll !== q.scroll || p.end && Math.abs(p.end.sec - q.end.sec) > 1e-6) return `${i}番目 ${p.sec} ${q.sec}`; }
+    const f = c => c.cmds.filter(x => x.name !== "MEASURE"), A = f(a), B = f(b); for (let i = 0; i < A.length; i++) if (A[i].name !== B[i].name || A[i].value !== B[i].value || Math.abs(A[i].w - B[i].w) > 1e-6) return `命令${i}`;
+    return ""; };
+  let cmds = 0, meters = 0, refused = 0, slowM = 0, n = 0, edits = 0, bad = [], slow = 0; const t0 = Date.now(); let seed = 1; const rnd = k => (seed = seed * 48271 % 2147483647) % k;
+  const [part, parts] = (process.argv[3] || "0/1").split("/").map(Number); files.splice(0, files.length, ...files.filter((_, i) => i % parts === part));
   for (const f of files) {
     if (Date.now() - t0 > 45000) break;
     const b = fs.readFileSync(f), text = T.decode(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)), list = T.courses(text);
@@ -39,11 +63,19 @@ if (dir) {
           if (c.notes.some(x => x.end && Math.abs(x.end.w - w) < 1e-9)) continue;
           const e = T.place(d, c, at, "d"), ce = T.compile(e), hit = T.noteAt(ce, w); edits++;
           if (!hit || ce.notes.length !== c.notes.length + 1) { bad.push(["置く", f, k, JSON.stringify(at)]); break; }
+          const x = T.setCmd(d, c, at, "SCROLL", "1.23"), cx = T.compile(x), sc = T.cmdAt(cx, w, "SCROLL"), was = T.cmdAt(c, w, "SCROLL"); cmds++;
+          if (!sc || !was && cs(cx).split("|").length !== (cs(c) ? cs(c).split("|").length : 0) + 1) { bad.push(["命令", f, k, JSON.stringify(at)]); break; }
+          if (!was && shape(T.compile(T.eraseCmd(x, sc))) !== shape(c)) { bad.push(["命令を消す", f, k, JSON.stringify(at)]); break; }
+          if (!j && !c.branched && bi < c.written) {   // 拍子を変えても、音符も命令も動かない
+            const t = performance.now(), v = ["3/4", "7/8", "2/4", "5/4"][rnd(4)], y = T.setMeasure(d, c, bi, v); slowM = Math.max(slowM, performance.now() - t);
+            if (!y) refused++; else { const cy = T.compile(y); meters++;
+              if (near(cy, c)) { bad.push(["拍子", f, k, bi, v, near(cy, c)]); break; } }
+          }
           if (shape(T.compile(T.erase(e, ce, hit))) !== shape(c)) { bad.push(["消す", f, k, JSON.stringify(at)]); break; }
         }
       } catch (e) { bad.push([e.message, f, k]); }
     }
   }
-  console.log(`譜面 ${files.length} 個 コース ${n} 編集 ${edits} 最長の計算 ${slow.toFixed(1)}ms 不一致 ${bad.length}`); bad.slice(0, 12).forEach(x => console.log(x.join(" ")));
+  console.log(`譜面 ${files.length} 個 コース ${n} 編集 ${edits} 命令 ${cmds} 拍子 ${meters}(断り ${refused}, 最長 ${slowM.toFixed(0)}ms) 最長の計算 ${slow.toFixed(1)}ms 不一致 ${bad.length}`); bad.slice(0, 12).forEach(x => console.log(x.join(" ")));
 }
 console.log("ok");

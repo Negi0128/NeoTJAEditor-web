@@ -54,6 +54,7 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.2;stroke
 #ask .val{min-width:84px;font-size:20px;background:var(--bg);border:1px solid var(--line)}#ask .val.on{border-color:var(--acc)}#ask .val.fresh{background:#2b3f66}#ask .val.bad{border-color:var(--don)}#ask input{width:250px}
 #ask.up{position:fixed;top:calc(env(safe-area-inset-top,0px) + 12px);left:12px;right:12px;width:auto;max-width:none;transform:none;flex-wrap:wrap;box-shadow:0 0 0 200vmax #000b}#ask.up input{flex:1 0 100%;width:100%}#ask.up button{flex:1}
 #sheet.up{position:fixed;place-items:start center;padding-top:calc(env(safe-area-inset-top,0px) + 12px)}#sheet.up #card{width:calc(100% - 24px)}
+#tilt{position:fixed;inset:0;z-index:9;background:var(--bg);color:var(--fg);display:grid;place-content:center;justify-items:center;gap:22px;font:600 20px/1.4 "Hiragino Sans","Yu Gothic UI",Meiryo,system-ui,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}#tilt svg{width:84px;height:84px;stroke-width:1.4;color:var(--acc)}
 #toast{position:absolute;left:50%;top:10px;transform:translateX(-50%);background:#2b3a58;padding:11px 18px;border-radius:12px;opacity:0;transition:opacity .2s;pointer-events:none;font-size:13px;max-width:80%;line-height:1.4}
 #toast.on{opacity:1}
 #top #snd{min-width:44px;padding:0}#snd svg{width:20px;height:20px}

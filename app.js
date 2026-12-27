@@ -505,7 +505,8 @@ const pt = e => turn ? { x: e.clientY, y: document.body.clientWidth - e.clientX 
 function orient() {
   const W = document.body.clientWidth, H = document.body.clientHeight, s = $("app").style;
   turn = H > W && (matchMedia("(pointer:coarse)").matches || W < 600);
-  document.documentElement.classList.toggle("turn", turn);
+  document.documentElement.classList.toggle("turn", turn); $("tilt").hidden = !turn;
+  if (turn && document.activeElement && document.activeElement.matches("input,select")) document.activeElement.blur();   // 縦のままだとキーボードが合わない
   s.width = turn ? H + "px" : ""; s.height = turn ? W + "px" : ""; s.transform = turn ? `translateX(${W}px) rotate(90deg)` : "";
   for (const id of ["ask", "sheet"]) upright($(id), $(id).dataset.up); fit();
 }

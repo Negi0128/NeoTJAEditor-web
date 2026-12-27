@@ -1,7 +1,5 @@
-// ゴーゴーの見た目。レーンは虹色、判定枠はオレンジの丸になり、炎が右上へ1本なびく。絵は使わずに描く
+// ゴーゴーの見た目。判定枠がオレンジの丸になり、炎が右上へ1本なびく。絵は使わずに描く
 export const OUT = .1;                               // 終わってから消えるまで
-const SKY = [[0, "#cfe64e"], [.13, "#a0c99c"], [.28, "#86a9cf"], [.43, "#838bc9"], [.62, "#9a83be"], [.82, "#9a82b0"], [1, "#8f7b94"]];
-export function lane(g, x, y, w, h) { const k = g.createLinearGradient(x, 0, x + w, 0); for (const [p, c] of SKY) k.addColorStop(p, c); g.fillStyle = k; g.fillRect(x, y, w, h); }
 // 丸から右上へ伸びる尾。len は枠の半径の何倍先まで届くか
 function tail(g, x, y, r, a, len, col) {
   const tx = x + Math.cos(a) * r * len, ty = y + Math.sin(a) * r * len, s = 1.15, p = (q, d) => [x + Math.cos(q) * r * d, y + Math.sin(q) * r * d];

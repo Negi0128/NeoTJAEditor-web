@@ -359,7 +359,7 @@ function drawPlay() {
   box(0, py - 3, W, 3, "#000"); box(0, py + ph + pf, W, 3, "#000");
   let go = null; for (const q of c.gogos) if (s >= q.s0 - 1e-6 && s < q.s1 + F.OUT) go = q;
   if (go) {                                  // レーンが染まり、判定枠が燃える。音符はその手前
-    const out = Math.max(0, s - go.s1 + 1e-6); g.globalAlpha = 1 - out / F.OUT; F.lane(g, x0, py, W - x0, ph); g.globalAlpha = 1;
+    const out = Math.max(0, s - go.s1 + 1e-6); g.globalAlpha = 1 - out / F.OUT; box(x0, py, W - x0, ph, "#6b2f2b"); g.globalAlpha = 1;
     F.fire(g, jx, my, 53 * ps, playing ? s - go.s0 : Math.max(.5, s - go.s0), out);
   }
   g.save(); g.beginPath(); g.rect(x0, py, W - x0, ph + pf); g.clip();

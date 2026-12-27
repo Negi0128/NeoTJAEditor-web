@@ -6,6 +6,7 @@ import * as O from "./out.js";
 import * as R from "./room.js";
 import * as F from "./fire.js";
 import * as N from "./tap.js";
+import * as M from "./malody.js";
 import * as S from "./share.js";
 import { apply, transform, History } from "./ot.js";
 
@@ -804,12 +805,13 @@ function output(asZip, back = () => { $("sheet").hidden = true; }) {
 }
 const drop = () => { songNo++; A.track.bytes = A.track.buf = A.track.peaks = null; K.del().catch(() => { }); };
 let songNo = 0;
-const isTja = f => /\.tja$/i.test(f.name), isSnd = f => /^audio\//.test(f.type) || /\.(ogg|mp3|wav|m4a|aac|flac|opus)$/i.test(f.name), last = s => s.split(/[\\/]/).pop();
+const isTja = f => /\.tja$/i.test(f.name), isMc = f => /\.mc$/i.test(f.name), isSnd = f => /^audio\//.test(f.type) || /\.(ogg|mp3|wav|m4a|aac|flac|opus)$/i.test(f.name), last = s => s.split(/[\\/]/).pop();
 async function files(list) {
   $("sheet").hidden = true;
-  const tja = list.find(isTja), snd = list.find(f => f !== tja && isSnd(f)), z = list.find(f => /\.zip$/i.test(f.name) || /zip/.test(f.type));
+  const tja = list.find(isTja), snd = list.find(f => f !== tja && isSnd(f)), z = list.find(f => /\.(zip|mcz)$/i.test(f.name) || /zip/.test(f.type)), mc = !tja && list.find(isMc);
+  if (mc) { const p = M.peek(await mc.text()); if (!p) return toast("太鼓の譜面ではありません"); const w = mcOpen(p, snd ? snd.name : p.sound); if (!w) return; if (snd) await sound(snd, w); else { drop(); want(); } return; }
   if (!tja && !snd && z) return unpack(z);
-  if (!tja && !snd) return toast("譜面（.tja）か音源か zip を選んでください");
+  if (!tja && !snd) return toast("譜面（.tja）か音源、zip、mcz を選んでください");
   if (tja && !open(T.decode(await tja.arrayBuffer()), 0, tja.name.replace(/\.tja$/i, ""))) return;
   if (snd) await sound(snd, snd.name); else { drop(); want(); }
 }
@@ -819,11 +821,16 @@ function want() {
   $("no").onclick = () => { $("sheet").hidden = true; };
   $("sFile").onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return; if (!isSnd(f)) return toast("音源を選んでください"); $("sheet").hidden = true; if (await sound(f, f.name) === false) want(); };
 }
-// zip の中の譜面と、その WAVE の音源を開く。譜面がいくつもあれば選んでもらう
+// Malody の譜面を tja にして開く。音源は曲名に合わせて呼び直す。音源の名前を返す
+function mcOpen(p, from) {
+  const name = O.safe(p.title) || "譜面", wave = name + (from.match(/\.[a-z0-9]+$/i) || [".ogg"])[0].toLowerCase(); let text; try { text = M.convert(p, wave); } catch (x) { console.warn(x); toast("この譜面は変換できませんでした"); return ""; }
+  return open(text, 0, name) ? wave : "";
+}
+// zip・mcz の中の譜面と、その WAVE の音源を開く。譜面がいくつもあれば選んでもらう
 async function unpack(z) {
-  const no = songNo, fail = () => toast("この zip は開けませんでした"); let all; toast("zip を読み込んでいます");
+  const no = songNo, fail = () => toast("このファイルは開けませんでした"); let all; toast("読み込んでいます");
   try { all = await O.unzip(z); } catch (_) { return fail(); } if (no !== songNo) return;
-  const list = all.filter(isTja), dirOf = f => f.name.slice(0, -last(f.name).length || undefined), low = s => last(s).normalize("NFC").toLowerCase();
+  const list = all.filter(isTja), mcs = [], dirOf = f => f.name.slice(0, -last(f.name).length || undefined), low = s => last(s).normalize("NFC").toLowerCase();
   const pick = async t => {
     $("sheet").hidden = true;
     try {
@@ -832,9 +839,18 @@ async function unpack(z) {
       drop(); if (!s) return want(); const at = songNo, b = await s.read(); if (at === songNo && await sound(b.buffer, last(s.name)) === false) want();
     } catch (_) { fail(); }
   };
-  if (!list.length) return toast("zip の中に譜面（.tja）がありません");
-  if (list.length === 1) return pick(list[0]);
-  sheet(list.map((t, i) => `<button class="b" data-z="${i}"><span>${esc(last(t.name).replace(/\.tja$/i, ""))}</span></button>`).join("")); $("card").querySelectorAll("[data-z]").forEach(b => { b.onclick = () => pick(list[+b.dataset.z]); });
+  const pickMc = async ({ f, p }) => {
+    $("sheet").hidden = true;
+    try {
+      const near = all.filter(x => isSnd(x) && dirOf(x) === dirOf(f)), s = near.find(x => low(x.name) === low(p.sound)) || near.length === 1 && near[0], w = mcOpen(p, s ? s.name : p.sound); if (!w) return;
+      drop(); if (!s) return want(); const at = songNo, b = await s.read(); if (at === songNo && await sound(b.buffer, w) === false) want();
+    } catch (_) { fail(); }
+  };
+  const mc = all.filter(isMc); for (const f of mc.slice(0, 200)) try { const p = M.peek(new TextDecoder().decode(await f.read())); if (p) mcs.push({ f, p }); } catch (_) { } if (no !== songNo) return;
+  const go = [...list.map(t => [last(t.name).replace(/\.tja$/i, ""), () => pick(t)]), ...mcs.map(m => [m.p.title + (m.p.version ? " / " + m.p.version : ""), () => pickMc(m)])];
+  if (!go.length) return toast(mc.length ? "太鼓の譜面がありません" : "中に譜面がありません");
+  if (go.length === 1) return go[0][1]();
+  sheet(go.map((t, i) => `<button class="b" data-z="${i}"><span>${esc(t[0])}</span></button>`).join("")); $("card").querySelectorAll("[data-z]").forEach(b => { b.onclick = go[+b.dataset.z][1]; });
 }
 // 音源を読み、端末にも残す。src は ファイル か 中身
 async function sound(src, name) {

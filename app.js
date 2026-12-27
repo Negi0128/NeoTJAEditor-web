@@ -656,7 +656,7 @@ $("menu").onclick = () => {
     ${list.length > 1 ? list.map((x, i) => `<button class="b${i === course ? " on" : ""}" data-k="${i}">${esc(x.name)} ★${esc(x.level)}</button>`).join("") : ""}
     <div class="two"><button class="b" id="fZip">zip で書き出す</button><button class="b" id="fTwo">tja と ogg で書き出す</button></div>
     <div class="tri"><button class="b" id="fBpm">BPM</button><button class="b" id="fMeter">拍子</button><button class="b" id="fOff">OFFSET</button></div>
-    <div class="two"><button class="b" id="fInfo">曲の情報</button><button class="b" id="fNew">新しい譜面</button></div>`);
+    <div class="tri"><button class="b" id="fInfo">曲の情報</button><button class="b" id="fNew">新しい譜面</button><button class="b" id="fSnd">音声を再接続</button></div>`);
   const h = T.heads(doc), shut = f => () => { $("sheet").hidden = true; f(); };
   $("fBpm").onclick = shut(() => adjust("BPM", num(c.bpm0), KIND.BPMCHANGE, (d, x) => T.setHead(d, "BPM", x)));
   $("fOff").onclick = shut(() => adjust("OFFSET", num(c.offset), { sign: true, step: .01, fix: s => real(s) }, (d, x) => T.setHead(d, "OFFSET", x)));
@@ -676,6 +676,7 @@ $("menu").onclick = () => {
   $("fOpen").onchange = e => files([...e.target.files]);
   $("card").querySelectorAll("[data-k]").forEach(b => { b.onclick = () => { open(text, +b.dataset.k, fname); $("sheet").hidden = true; }; });
   $("fNew").onclick = fresh;
+  $("fSnd").onclick = shut(async () => { toast(await A.again() ? "音声を再接続しました" : "再接続できませんでした。もう一度押してください"); });
 };
 /* ---- 新しい譜面 ---- */
 const COURSES = [["Easy", "かんたん"], ["Normal", "ふつう"], ["Hard", "むずかしい"], ["Oni", "おに"], ["Edit", "裏"]];

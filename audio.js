@@ -70,6 +70,15 @@ export function start(at, rate) {
   return { now: () => at + (ac.currentTime - t0 - lat()) * rate,
     when: sec => t0 + (sec - at) / rate, clock: () => ac.currentTime };
 }
+// 音の出口を捨てて作り直す(イヤホンの抜き差しや着信の後に黙ったとき)。押された手の中で呼ぶこと。鳴り出したら true
+export async function again() {
+  stop(); const old = ac; ac = null;
+  if (old) old.close().catch(() => { });
+  try { if (navigator.audioSession) navigator.audioSession.type = "auto"; } catch (_) { }
+  const now = wake(); hit("d");
+  for (let i = 0; i < 20; i++) { await new Promise(r => setTimeout(r, 100)); if (now.state === "running" && now.currentTime > .1) return true; }
+  return false;
+}
 export function stop() { hush(); try { if (src) src.stop(); } catch (_) { } src = null; }
 
 export const loaded = () => Object.keys(ready);

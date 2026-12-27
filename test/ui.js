@@ -144,12 +144,12 @@ export async function fresh(file) {
 export async function again() {
   const o = {}, N = window.AudioContext, made = []; window.AudioContext = class extends N { constructor(...a) { super(...a); made.push(this); } };
   try {
-    const press2 = async () => { $("menu").click(); await wait(50); const s = starts; $("fSnd").click(); await wait(900); return [starts - s, $("toast").textContent, $("sheet").hidden]; };
+    const press2 = async () => { const s = starts; $("snd").click(); await wait(900); return [starts - s, $("toast").textContent]; };
     o.first = await press2(); o.second = await press2(); o.states = made.map(x => x.state);
-    btn("play"); await wait(100); const p = neo.s.playing.pos; await wait(1000); o.moved = neo.s.playing.pos - p; btn("play"); await wait(100); o.stopped = !neo.s.playing;
-    await made[1].close(); const t = N.prototype.resume; N.prototype.resume = function () { return new Promise(() => { }); };
+    btn("play"); await wait(300); const p = neo.s.playing.pos; $("snd").click(); await wait(600); o.kept = neo.s.playing && neo.s.playing.pos - p; const q = neo.s.playing.pos; await wait(1000); o.moved = [neo.s.playing.pos - q, neo.s.rate]; btn("play"); await wait(100); o.stopped = !neo.s.playing;
+    await made.at(-1).close(); const t = N.prototype.resume; N.prototype.resume = function () { return new Promise(() => { }); };
     const S = Object.getOwnPropertyDescriptor(BaseAudioContext.prototype, "state"); Object.defineProperty(BaseAudioContext.prototype, "state", { configurable: true, get: () => "suspended" });
-    $("menu").click(); await wait(50); $("fSnd").click(); await wait(2400); o.fail = $("toast").textContent;
+    $("snd").click(); await wait(2400); o.fail = $("toast").textContent;
     N.prototype.resume = t; Object.defineProperty(BaseAudioContext.prototype, "state", S); o.back = await press2();
   } finally { window.AudioContext = N; }
   return o;

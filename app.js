@@ -583,6 +583,12 @@ function pop(side, list, now, f) {
 }
 const setGrid = v => { grid = v; $("grid").textContent = "1/" + v; wake(); };
 $("grid").onclick = () => pop("up", GRIDS.map(v => [v, "1/" + v]), grid, setGrid);
+// 音の出口は click の中でないと iPhone で鳴り出せない。流している間なら、同じ所から続ける
+$("snd").onclick = async () => {
+  $("pop").hidden = true; const s = playing ? playing.pos : null; if (playing) stop();
+  const ok = await A.again(); toast(ok ? "音声を再接続しました" : "再接続できませんでした。もう一度押してください");
+  if (ok && s !== null && !playing) play(s);
+};
 $("rate").onclick = () => pop("down", RATES.map(v => [v, "×" + v.toFixed(2).replace(/0$/, "")]), rate, setRate);
 let onCancel = null, onKey = null;
 // 縦のまま持っているとき、iPhone のキーボードは縦に出る。文字を打つ窓はそれに合わせて縦に出す
@@ -656,7 +662,7 @@ $("menu").onclick = () => {
     ${list.length > 1 ? list.map((x, i) => `<button class="b${i === course ? " on" : ""}" data-k="${i}">${esc(x.name)} ★${esc(x.level)}</button>`).join("") : ""}
     <div class="two"><button class="b" id="fZip">zip で書き出す</button><button class="b" id="fTwo">tja と ogg で書き出す</button></div>
     <div class="tri"><button class="b" id="fBpm">BPM</button><button class="b" id="fMeter">拍子</button><button class="b" id="fOff">OFFSET</button></div>
-    <div class="tri"><button class="b" id="fInfo">曲の情報</button><button class="b" id="fNew">新しい譜面</button><button class="b" id="fSnd">音声を再接続</button></div>`);
+    <div class="two"><button class="b" id="fInfo">曲の情報</button><button class="b" id="fNew">新しい譜面</button></div>`);
   const h = T.heads(doc), shut = f => () => { $("sheet").hidden = true; f(); };
   $("fBpm").onclick = shut(() => adjust("BPM", num(c.bpm0), KIND.BPMCHANGE, (d, x) => T.setHead(d, "BPM", x)));
   $("fOff").onclick = shut(() => adjust("OFFSET", num(c.offset), { sign: true, step: .01, fix: s => real(s) }, (d, x) => T.setHead(d, "OFFSET", x)));
@@ -676,7 +682,6 @@ $("menu").onclick = () => {
   $("fOpen").onchange = e => files([...e.target.files]);
   $("card").querySelectorAll("[data-k]").forEach(b => { b.onclick = () => { open(text, +b.dataset.k, fname); $("sheet").hidden = true; }; });
   $("fNew").onclick = fresh;
-  $("fSnd").onclick = shut(async () => { toast(await A.again() ? "音声を再接続しました" : "再接続できませんでした。もう一度押してください"); });
 };
 /* ---- 新しい譜面 ---- */
 const COURSES = [["Easy", "かんたん"], ["Normal", "ふつう"], ["Hard", "むずかしい"], ["Oni", "おに"], ["Edit", "裏"]];

@@ -56,3 +56,5 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.2;stroke
 #sheet.up{position:fixed;place-items:start center;padding-top:calc(env(safe-area-inset-top,0px) + 12px)}#sheet.up #card{width:calc(100% - 24px)}
 #toast{position:absolute;left:50%;top:10px;transform:translateX(-50%);background:#2b3a58;padding:11px 18px;border-radius:12px;opacity:0;transition:opacity .2s;pointer-events:none;font-size:13px;max-width:80%;line-height:1.4}
 #toast.on{opacity:1}
+#top #snd{min-width:44px;padding:0}#snd svg{width:20px;height:20px}
+.small #top{gap:5px}.small #tabs button{padding:0 9px}.small #pos{padding-left:4px}

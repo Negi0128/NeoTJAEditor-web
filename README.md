@@ -1,4 +1,4 @@
-# NeoTJA Mobile
+# NeoTJAEditor Mobile
 
 iPhone で TJA の譜面を作る web アプリ。曲も譜面も端末の中だけで扱い、外へは送りません。
 

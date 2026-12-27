@@ -4,6 +4,7 @@ import * as K from "./keep.js";
 import { take } from "./take.js";
 import * as O from "./out.js";
 import * as R from "./room.js";
+import * as F from "./fire.js";
 import * as S from "./share.js";
 import { apply, transform, History } from "./ot.js";
 
@@ -232,6 +233,7 @@ function pump() {
   p.until = until; while (p.i < p.q.length && p.q[p.i][0] < until) { const [s, k] = p.q[p.i++]; if (auto) A.hit(k, p.run.when(s - c.offset)); }
 }
 setInterval(() => { A.pulse(); pump(); }, 100);
+setTimeout(F.warm, 600);
 function setAuto(v) {
   auto = v; $("auto").classList.toggle("on", v); store("auto", v ? "1" : "0");
   if (!playing) return;
@@ -355,7 +357,13 @@ function drawPlay() {
   if (!c.caps) { c.caps = T.captions(c.notes); c.hits = c.hits || hits(); c.combo = c.notes.filter(n => !n.end).map(n => n.sec).sort((a, b) => a - b); }
   const live = playing ? 1e-9 : -1e-6, past = t => t <= s + live - 1e-9, at = (n, t = n.sec) => jx + (t - s) * n.bpm * 4 * n.scroll * ps;
   box(0, topH, W, ruler, C.bg); box(x0, py, W, ph, "#2c2a2c"); box(x0, py + ph, W, pf, "#8c8c8e");
-  if (c.gogos.some(q => s >= q.s0 - 1e-6 && s < q.s1 - 1e-6)) box(x0, py, W, ph, "#ff3c1e30");
+  box(0, py - 3, W, 3, "#000"); box(0, py + ph + pf, W, 3, "#000");
+  let go = null; for (const q of c.gogos) if (s >= q.s0 - 1e-6 && s < q.s1 + F.OUT) go = q;
+  if (go) {                                  // レーンが縦に開いて染まり、炎はレーンの上まではみ出す。音符はその手前
+    const t = playing ? s - go.s0 : Math.max(.5, s - go.s0), out = Math.max(0, s - go.s1 + 1e-6), h = ph * F.open(t), a = 1 - out / F.OUT, beat = playing ? (1 - (view * 4 % 1 + 1) % 1) ** 2 : 0, k = g.createLinearGradient(x0, 0, W, 0);
+    k.addColorStop(0, "#ff6a1e"); k.addColorStop(.35, "#e8301c"); k.addColorStop(1, "#a81626"); g.globalAlpha = a * (.34 + .12 * beat); box(x0, my - h / 2, W - x0, h, k); g.globalAlpha = 1;
+    F.fire(g, jx, my, 53 * ps, t, out); if (playing) F.burst(g, jx, my, 53 * ps, t);
+  }
   g.save(); g.beginPath(); g.rect(x0, py, W - x0, ph + pf); g.clip();
   for (const [q, w, col] of [[53 * ps - 1.5, 2.4, "#656263"], [34 * ps, 2.6, "#888586"]]) { g.beginPath(); g.arc(jx, my, q, 0, 7); g.lineWidth = w; g.strokeStyle = col; g.stroke(); }
   g.beginPath(); g.arc(jx, my, 26 * ps, 0, 7); g.fillStyle = "#555252"; g.fill();
@@ -376,7 +384,7 @@ function drawPlay() {
   }
   g.restore();
   // 太鼓。叩いた所が光る(大は左右とも)。右手から交互
-  box(0, py - 3, W, 3, "#000"); box(0, py + ph + pf, W, 3, "#000"); box(0, py, px0, ph + pf, "#1c1e24"); box(px0, py, 4, ph + pf, "#000");
+  box(0, py - 3, px0, 3, "#000"); box(0, py, px0, ph + pf, "#1c1e24"); box(px0, py, 4, ph + pf, "#000");
   const cx = pl + 60, cy = py + (ph + pf) / 2, q = Math.min(54, (ph + pf) / 2 - 6), lit = {}, H = c.hits;
   if (playing) { let lo = 0, hi = H.length; while (lo < hi) { const m = (lo + hi) >> 1; if (H[m][0] <= s) lo = m + 1; else hi = m; }
     for (let i = lo - 1; i >= 0 && s - H[i][0] < .12; i--) { const [t, k] = H[i], f = k.toLowerCase(), a = 1 - (s - t) / .12; for (const side of k === f ? [i % 2] : [0, 1]) lit[f + side] = Math.max(lit[f + side] || 0, a); } }

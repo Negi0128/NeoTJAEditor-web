@@ -16,6 +16,7 @@
   <div id="top">
     <div id="tabs"><button class="on" data-m="note">音符編集</button><button data-m="cmd">命令編集</button><button data-m="play">プレビュー</button></div>
     <div id="pos"><b id="mNo"></b><span id="time"></span></div>
+    <button id="who" hidden></button>
     <button id="snd" class="chip" aria-label="音声を再接続"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7L20 8.6M20 3.6v5h-5"/></svg></button>
     <button id="auto" class="chip on">オート</button>
     <button id="rate" class="chip">×1.0</button>
@@ -35,6 +36,7 @@
   <div id="pop" hidden></div>
   <div id="ask" hidden></div>
   <div id="sheet" hidden><div id="card"></div></div>
+  <div id="talk" hidden><div id="tList"></div><div id="tLog"></div><div id="tIn"><input id="tText" maxlength="200" autocomplete="off" enterkeyhint="send"><button id="tSend" class="pri">送信</button></div><button id="tOut">退室</button></div>
   <div id="toast"></div>
 </div>
 <div id="tilt" hidden><svg viewBox="0 0 24 24"><rect x="2.5" y="8" width="19" height="11" rx="2.2"/><path d="M7 4.8a8 8 0 0 1 10 0M17.4 2v3.2h-3.2"/></svg>横向きにしてください</div>

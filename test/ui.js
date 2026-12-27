@@ -169,3 +169,21 @@ export async function zips() {
   o.noTja = await keep(z([{ name: "a.txt", bytes: enc("x") }])); o.junk = await keep(F(enc("PK junk"), "b.zip"));
   const bad = new Uint8Array(await O.zip([{ name: "a.tja", bytes: tja("壊", "") }]).arrayBuffer()); bad[45] ^= 1; o.crc = await keep(F(bad, "c.zip")); return o;
 }
+// 合作に入る。相手は test 用のホスト(PC 版の CollabSession)で、チャットで命令する
+export async function room(url = "ws://127.0.0.1:7499") {
+  const o = {}, c = $("cv"), type = (id, v) => { $(id).value = v; }, say = async (s, t = 250) => { neo.room.say(s); await wait(t); }, till = async (f, t = 5000) => { for (const e = Date.now() + t; Date.now() < e;) { if (f()) return true; await wait(20); } return false; };
+  const go = async () => { $("menu").click(); $("fRoom").click(); type("rN", "はな"); type("rC", "これ neotja1:" + url + " だよ"); $("yes").click(); return till(() => neo.room && neo.room.people.length > 1, 8000); };
+  const same = async () => { const n = neo.room.log.length; await say("!hash", 0); await till(() => neo.room.log.slice(n).some(x => x[1].startsWith("H "))); const [, h, r] = neo.room.log.at(-1)[1].split(" "), b = await crypto.subtle.digest("SHA-1", new TextEncoder().encode(neo.room.ot.text)); return [[...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("").startsWith(h), neo.text() === neo.room.ot.text, +r === neo.room.ot.rev]; };
+  await sound(); if (neo.s.playing) btn("play"); const own = JSON.stringify(neo.s.track); br("d"); await tap(.5); const mine = neo.text(); await wait(500); const kept = localStorage.getItem("neotja-web");
+  o.bad = [["", ""], ["はな", ""], ["はな", "あいうえお"]].map(([n, k]) => { $("menu").click(); $("fRoom").click(); type("rN", n); type("rC", k); $("yes").click(); return $("toast").textContent; });
+  o.in = await go(); o.lobby = $("card").innerText.replace(/\n+/g, "|"); $("sheet").click(); o.hold = !$("sheet").hidden; await say("!hello"); o.chat = $("tLog").textContent;
+  await say("!begin", 0); o.start = await till(() => neo.room.state === "on"); o.course = [neo.s.c.title, neo.s.c.course, neo.s.c.level]; o.song = await till(() => neo.s.peaks, 8000); o.track = neo.s.track; o.same = await same();
+  await say("!edit"); o.edit = [neo.text().includes("2222000000000000"), await same()]; await say("!title"); o.title = [neo.s.c.title, await same()];
+  const v0 = neo.s.view; await drag(.9, .3); await wait(500); o.scroll = neo.s.view > v0; const b = neo.text(); await tap(.25); o.look = [neo.text() === b, $("toast").textContent]; o.keep = localStorage.getItem("neotja-web") === kept;
+  btn("play"); await wait(300); await say("!many", 1600); o.many = [!!neo.s.playing, await same()]; await say("!bpm"); o.bpm = [!!neo.s.playing, neo.s.c.bars[1].sec, await same()]; btn("play");
+  await say("!nostart"); await say("!undo"); o.broke = await same(); await say("!drift", 600); o.drift = await same();
+  $("menu").click(); o.menu = $("card").innerText.replace(/\n+/g, "|"); $("sheet").click(); $("who").click(); o.talk = !$("talk").hidden; $("tOut").click(); o.out = $("card").innerText.replace(/\n+/g, "|"); $("sheet").click(); o.hold2 = !$("sheet").hidden;
+  $("yes").click(); await wait(300); o.home = [neo.text() === mine, neo.room, neo.s.undo > 0, JSON.stringify(neo.s.track) === own, neo.s.peaks > 0]; await wait(500); o.kept = JSON.parse(localStorage.getItem("neotja-web")).text === mine;
+  o.again = await go(); await till(() => neo.room.state === "on"); await say("!kick", 0); await till(() => $("card").innerText.includes("外され")); o.kick = $("card").innerText.split("\n")[0]; $("yes").click(); await wait(900);
+  return o;
+}

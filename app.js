@@ -3,6 +3,7 @@ import * as A from "./audio.js";
 import * as K from "./keep.js";
 import { take } from "./take.js";
 import * as O from "./out.js";
+import * as R from "./room.js";
 
 const $ = id => document.getElementById(id);
 const cv = $("cv"), g = cv.getContext("2d");
@@ -36,20 +37,20 @@ const wOf = p => c.bars[p.bi].w + p.a / p.b * c.bars[p.bi].len;
 const at = w => { const bi = T.barAtW(c, Math.max(0, w)), b = c.bars[bi]; return { bi, p: Math.max(0, w - b.w) / b.len }; };
 const secW = w => { if (w < 0) return w * 240 / c.bars[0].bpm; const q = at(w); return T.secAt(c, q.bi, Math.min(1, q.p)); };
 const head = n => ({ bi: T.barAtW(c, n.w), a: n.i, b: n.N });
-function room(bi) { if (bi + 8 > c.bars.length) c = T.compile(doc, bi + 40); }
+function grow(bi) { if (bi + 8 > c.bars.length) c = T.compile(doc, bi + 40); }
 function snapW(w, how = Math.round) {
   const { bi, p } = at(w), n = slots(bi), k = how(p * n + (how === Math.floor ? 1e-6 : 0));
-  room(bi + 1);
+  grow(bi + 1);
   return k >= n ? { bi: bi + 1, a: 0, b: slots(bi + 1) } : { bi, a: Math.max(0, k), b: n };
 }
 function go(w, jump) { aim = wOf(snapW(w)); if (jump) view = aim; wake(); }
 
 /* ---- 編集 ---- */
-function commit(d) { undo.push(doc); if (undo.length > 300) undo.shift(); redo = []; use(d); }
+function commit(d) { if (room) { toast("今は見るだけです"); return use(doc); } undo.push(doc); if (undo.length > 300) undo.shift(); redo = []; use(d); }
 function use(d) { doc = d; c = T.compile(doc, at(view).bi + 40); keep(); buttons(); wake(); }
 let keepT = 0;
 function flush() { if (!keepT) return; clearTimeout(keepT); keepT = 0; try { localStorage.setItem("neotja-web", JSON.stringify({ text: T.build(doc), course, name: fname })); } catch (_) { } }
-function keep() { clearTimeout(keepT); keepT = setTimeout(flush, 400); }
+function keep() { if (room) return; clearTimeout(keepT); keepT = setTimeout(flush, 400); }
 // 別のアプリへ移った後は続きが動かないことがあるので、離れる時に書く
 addEventListener("pagehide", flush); document.addEventListener("visibilitychange", () => { if (document.hidden) flush(); });
 function back(from, to) { closeAsk(); if (playing) stop(); if (!from.length) return; sel.clear(); to.push(doc); use(from.pop()); }
@@ -90,7 +91,7 @@ function askCount(n) {
 /* ---- 命令 ---- */
 const num = v => String(+(+v).toFixed(6));
 const shown = v => { const s = num(v); return s.includes(".") ? s : s + ".0"; };
-function addCmd(p, name, v) { room(p.bi + 1); commit(T.setCmd(doc, c, p, name, v)); }
+function addCmd(p, name, v) { grow(p.bi + 1); commit(T.setCmd(doc, c, p, name, v)); }
 function setMeter(bi, v) { const d = T.setMeasure(doc, c, bi, v); if (d) commit(d); else toast(c.branched ? "分岐のある譜面の拍子は、まだ変えられません" : "ここの拍子は変えられません"); return d; }
 function dropCmd(x) { if (x.name === "MEASURE" && x.i === 0 && x.mi >= 0) setMeter(T.barAtW(c, x.w + 1e-9), null); else commit(T.eraseCmd(doc, x)); }
 function editCmd(x) {
@@ -120,7 +121,7 @@ function tapCmd(x, y) {
   if (w < -.5 / grid) return;
   if (pen === "MEASURE") {                 // 拍子は小節の頭だけ。線の少し手前なら次の小節
     let bi = T.barAtW(c, Math.max(0, w)); if ((c.bars[bi].w + c.bars[bi].len - w) * ppw() < 20) bi++;
-    room(bi + 1); return setMeter(bi, val.MEASURE);
+    grow(bi + 1); return setMeter(bi, val.MEASURE);
   }
   const n = nearNote(w), p = n ? head(n) : snapW(w), pw = n ? n.w : wOf(p), old = T.cmdAt(c, pw, pen);
   if (pen === "LYRIC") return old ? editCmd(old) : askValue("LYRIC", "", v => addCmd(p, "LYRIC", v));
@@ -167,7 +168,7 @@ function reach(d) {
     d.box = mode === "cmd" ? rows.length ? [a, b, rows[0].y, rows[rows.length - 1].y + rows[rows.length - 1].h] : null : [a, b, L.laneY, L.laneY + L.laneH];
     const ks = new Set(rows.map(q => q.kind)); sel = new Set(things().filter(z => z.w >= a - 1e-9 && z.w <= b + 1e-9 && (mode === "note" || ks.has(kindOf(z)))).map(keyOf)); buttons(); return;
   }
-  room(at(Math.max(0, w)).bi + 4);
+  grow(at(Math.max(0, w)).bi + 4);
   let by = T.minus(T.place0(c, snapW(Math.max(0, d.grab.w + w - d.w0))), d.from); const low = T.minus(T.zero, d.first); if (T.less(by, low)) by = low;
   const id = by.n + "/" + by.d; if (id === d.by) return; d.by = id;
   const items = T.shift(d.items, by), to = T.transplant(d.base, d.c0, ...d.gone, items);
@@ -204,7 +205,7 @@ function stop() {
 function pump() {
   const p = playing; if (!p) return;
   const until = p.run.now() + c.offset + .45 * rate;
-  while (p.i < p.q.length && p.q[p.i][0] < until) { const [s, k] = p.q[p.i++]; if (auto) A.hit(k, p.run.when(s - c.offset)); }
+  p.until = until; while (p.i < p.q.length && p.q[p.i][0] < until) { const [s, k] = p.q[p.i++]; if (auto) A.hit(k, p.run.when(s - c.offset)); }
 }
 setInterval(pump, 100);
 function setAuto(v) {
@@ -461,7 +462,7 @@ function tick(t) {
   if (ring && drag && drag.hold) { ring.k = Math.min(1, (t - drag.t0) / HOLD); busy = true; }
   if (drag && drag.moved && (drag.kind === "range" || drag.kind === "move")) {   // 端まで持っていくと先へ進む
     const l = (mode === "cmd" ? L.lab : L.pl) + 40, e = L.W - L.pr - 50, v = drag.lx < l ? drag.lx - l : drag.lx > e ? drag.lx - e : 0;
-    if (v) { view = Math.max(0, view + Math.max(-60, Math.min(60, v)) * 14 * dt / ppw()); room(at(view).bi + Math.ceil(L.W / ppw())); reach(drag); busy = true; }
+    if (v) { view = Math.max(0, view + Math.max(-60, Math.min(60, v)) * 14 * dt / ppw()); grow(at(view).bi + Math.ceil(L.W / ppw())); reach(drag); busy = true; }
   }
   draw(); if (busy) wake();
 }
@@ -542,7 +543,7 @@ cv.addEventListener("pointerdown", e => {
 function letGo() { if (drag && drag.hold) { clearTimeout(drag.hold); drag.hold = 0; } ring = null; }
 cv.addEventListener("pointermove", e => {
   if (!fingers.has(e.pointerId)) return; const q = pt(e); fingers.set(e.pointerId, q);
-  if (pinch) { const [a, b] = [...fingers.values()]; if (b && mode !== "play") { zoom = Math.max(.35, Math.min(8, pinch.z * Math.abs(a.x - b.x) / pinch.d)); view = Math.max(0, pinch.w - ((a.x + b.x) / 2 - L.nx) / ppw()); room(at(view).bi + Math.ceil(L.W / ppw())); wake(); } return; }
+  if (pinch) { const [a, b] = [...fingers.values()]; if (b && mode !== "play") { zoom = Math.max(.35, Math.min(8, pinch.z * Math.abs(a.x - b.x) / pinch.d)); view = Math.max(0, pinch.w - ((a.x + b.x) / 2 - L.nx) / ppw()); grow(at(view).bi + Math.ceil(L.W / ppw())); wake(); } return; }
   const d = drag; if (!d || e.pointerId !== d.id || d.held) return;
   if (d.kind === "song") return songTo(q.x);
   if (!d.moved && Math.hypot(q.x - d.x, q.y - d.y) < 7) return;
@@ -555,7 +556,7 @@ cv.addEventListener("pointermove", e => {
     return;
   }
   const dt = Math.max(1, e.timeStamp - d.t) / 1000; d.v = d.v * .6 + (d.lx - q.x) / ppw() / dt * .4; d.lx = q.x; d.t = e.timeStamp;
-  view = Math.max(0, d.w - (q.x - d.x) / ppw()); room(at(view).bi + Math.ceil(L.W / ppw())); wake();
+  view = Math.max(0, d.w - (q.x - d.x) / ppw()); grow(at(view).bi + Math.ceil(L.W / ppw())); wake();
 });
 const lift = e => {
   if (!fingers.delete(e.pointerId)) return;
@@ -571,7 +572,7 @@ const lift = e => {
 };
 cv.addEventListener("pointerup", lift); cv.addEventListener("pointercancel", lift);
 for (const n of ["gesturestart", "contextmenu", "dblclick"]) document.addEventListener(n, e => e.preventDefault());
-document.addEventListener("touchmove", e => { if (!e.target.closest("#card")) e.preventDefault(); }, { passive: false });
+document.addEventListener("touchmove", e => { if (!e.target.closest("#card,#talk")) e.preventDefault(); }, { passive: false });
 // 音の口は、指が離れた所でも起こす(iPhone は pointerdown だけだと起きない版がある)
 for (const n of ["touchend", "click"]) document.addEventListener(n, () => A.wake(), { passive: true });
 
@@ -653,21 +654,24 @@ function open(text, k = 0, name = "") {
   closeAsk(); if (playing) stop(); course = k; fname = name; undo = []; redo = []; sel.clear(); doc = d; c = T.compile(doc, 40); view = 0; aim = null; val.BPMCHANGE = num(c.bpm0); buttons(); keep(); wake(); return true;
 }
 const esc = s => s.replace(/[&<>"]/g, x => `&#${x.charCodeAt(0)};`);
-function sheet(html, up) { upright($("sheet"), up); $("card").className = ""; $("card").innerHTML = html; $("sheet").hidden = false; }
-$("sheet").addEventListener("click", e => { if (e.target === $("sheet")) $("sheet").hidden = true; });
+function sheet(html, up) { upright($("sheet"), up); $("card").className = ""; $("card").dataset.hold = ""; $("card").innerHTML = html; $("sheet").hidden = false; }
+$("sheet").addEventListener("click", e => { if (e.target === $("sheet") && !$("card").dataset.hold) $("sheet").hidden = true; });
 $("menu").onclick = () => {
   if (playing) stop();
   const text = T.build(doc), list = T.courses(text);
   sheet(`<h2>${esc(c.title || "無題")}</h2>
-    <label class="b pri">開く<input type="file" id="fOpen" multiple></label>
+    ${room ? "" : `<label class="b pri">開く<input type="file" id="fOpen" multiple></label>`}
     ${list.length > 1 ? list.map((x, i) => `<button class="b${i === course ? " on" : ""}" data-k="${i}">${esc(x.name)} ★${esc(x.level)}</button>`).join("") : ""}
     <div class="two"><button class="b" id="fZip">zip で書き出す</button><button class="b" id="fTwo">tja と ogg で書き出す</button></div>
-    <div class="tri"><button class="b" id="fBpm">BPM</button><button class="b" id="fMeter">拍子</button><button class="b" id="fOff">OFFSET</button></div>
-    <div class="two"><button class="b" id="fInfo">曲の情報</button><button class="b" id="fNew">新しい譜面</button></div>`);
+    ${room ? "" : `<div class="tri"><button class="b" id="fBpm">BPM</button><button class="b" id="fMeter">拍子</button><button class="b" id="fOff">OFFSET</button></div>
+    <div class="tri"><button class="b" id="fInfo">曲の情報</button><button class="b" id="fNew">新しい譜面</button><button class="b" id="fRoom">合作に入室</button></div>`}`);
   const h = T.heads(doc), shut = f => () => { $("sheet").hidden = true; f(); };
+  $("fZip").onclick = () => output(true); $("fTwo").onclick = () => output(false);
+  $("card").querySelectorAll("[data-k]").forEach(b => { b.onclick = () => { if (room) seeCourse(+b.dataset.k); else open(text, +b.dataset.k, fname); $("sheet").hidden = true; }; });
+  if (room) return;
+  $("fRoom").onclick = enter;
   $("fBpm").onclick = shut(() => adjust("BPM", num(c.bpm0), KIND.BPMCHANGE, (d, x) => T.setHead(d, "BPM", x)));
   $("fOff").onclick = shut(() => adjust("OFFSET", num(c.offset), { sign: true, step: .01, fix: s => real(s) }, (d, x) => T.setHead(d, "OFFSET", x)));
-  $("fZip").onclick = () => output(true); $("fTwo").onclick = () => output(false);
   $("fMeter").onclick = shut(() => { const m = T.cmdAt(c, 0, "MEASURE"); ask(m ? m.value : "4/4", v => setMeter(0, v), { ...KIND.MEASURE, label: "拍子" }); });
   $("fInfo").onclick = () => {
     const now = list[course] ? list[course].name : "おに";
@@ -681,7 +685,6 @@ $("menu").onclick = () => {
       if (d !== doc) commit(d); });
   };
   $("fOpen").onchange = e => files([...e.target.files]);
-  $("card").querySelectorAll("[data-k]").forEach(b => { b.onclick = () => { open(text, +b.dataset.k, fname); $("sheet").hidden = true; }; });
   $("fNew").onclick = fresh;
 };
 /* ---- 新しい譜面 ---- */
@@ -736,13 +739,13 @@ async function hand(files) {
   if (matchMedia("(pointer:coarse)").matches && navigator.canShare && navigator.canShare({ files })) try { await navigator.share({ files }); return; } catch (e) { if (e.name === "AbortError") return; }
   for (const f of files) save(f, f.name);
 }
-function output(asZip) {
+function output(asZip, back = () => { $("sheet").hidden = true; }) {
   const p = pack(), note = [p.list.length < 2 ? "音源を読み込んでいないので、譜面だけです" : "", p.bad.length ? `Shift_JIS に無い字（${p.bad.slice(0, 5).join(" ")}）があるので、譜面は UTF-8 で保存します` : ""].filter(Boolean);
   const files = asZip ? [new File([O.zip(p.list)], p.name + ".zip", { type: "application/zip" })] : p.list.map(f => new File([f.bytes], f.name, { type: "application/octet-stream" }));
-  if (files.length === 1 && !note.length) { $("sheet").hidden = true; return hand(files); }
+  if (files.length === 1 && !note.length) { back(); return hand(files); }
   // 2つ続けて保存すると iPhone が片方を落とすことがあるので、1つずつ押してもらう
   sheet(note.map(t => `<p>${esc(t)}</p>`).join("") + files.map((f, i) => `<button class="b pri" data-f="${i}">${esc(f.name)}</button>`).join("") + `<button class="b" id="no">閉じる</button>`);
-  $("card").querySelectorAll("[data-f]").forEach(b => { b.onclick = () => hand([files[b.dataset.f]]); }); $("no").onclick = () => { $("sheet").hidden = true; };
+  $("card").querySelectorAll("[data-f]").forEach(b => { b.onclick = () => hand([files[b.dataset.f]]); }); $("no").onclick = back; if (room && room.state === "off") $("card").dataset.hold = "1";
 }
 const drop = () => { songNo++; A.track.bytes = A.track.buf = A.track.peaks = null; K.del().catch(() => { }); };
 let songNo = 0;
@@ -793,6 +796,73 @@ async function restore() {
   catch (_) { if (no === songNo) A.track.bytes = null; }
 }
 
+/* ---- 合作 ---- */
+// room: 入っている部屋。その間 doc は部屋の譜面で、自分の譜面は mine に取っておき、端末の控えも書き換えない
+let room = null, mine = null;
+const ENDS = { kicked: "ホストによってルームから外されました", full: "ルームは満員です", old: "この招待コードは終わったルームのものです", fail: "ルームに接続できませんでした", lost: "ホストとの接続が切れました" };
+const saved2 = (k, v) => { try { if (v !== undefined) localStorage.setItem(k, v); return localStorage.getItem(k) || ""; } catch (_) { return ""; } };
+function enter() {
+  sheet(`<h2>ルームに入室</h2><label class="f"><span>名前</span><input id="rN" value="${esc(saved2("neotja-web-name"))}" autocomplete="off"></label><label class="f"><span>招待コード</span><input id="rC" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+    <div class="two"><button class="b" id="no">やめる</button><button class="b pri" id="yes">入室</button></div>`);
+  $("no").onclick = () => { $("sheet").hidden = true; };
+  $("yes").onclick = () => {
+    const name = R.clip($("rN").value), a = R.address($("rC").value, location.protocol === "https:"); if (!name) return toast("名前を入れてください"); if (a.bad) return toast(a.bad);
+    saved2("neotja-web-name", name); const id = saved2("neotja-web-id") || saved2("neotja-web-id", [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, "0")).join(""));
+    closeAsk(); if (playing) stop(); flush(); $("tLog").textContent = "";
+    const r = room = new R.Room({ change: () => room === r && people(), text: (ops, first) => room === r && roomText(ops, first), song: (b, n) => room === r && roomSong(b, n), load: p => toast(`音源を受け取っています ${Math.floor(p * 100)}%`), chat: heard, end: w => room === r && ended(w), say: toast }, id);
+    r.join(a, name);
+  };
+}
+function lobby() {
+  const t = room.info.title || "ルーム", w = room.state === "join" ? room.waited ? `ルームの準備を待っています… ${Math.floor(room.waited / 60)}:${String(room.waited % 60).padStart(2, "0")}` : "接続しています…" : "ホストの開始を待っています";
+  sheet(`<h2>${esc(t)}</h2><div id="lList">${rows()}</div><p>${w}</p><div class="two"><button class="b" id="no">退室</button><button class="b" id="lTalk">チャット</button></div>`); $("card").dataset.hold = "1";
+  $("no").onclick = () => room.close("out"); $("lTalk").onclick = talk; $("lTalk").disabled = room.state === "join";
+}
+const rows = () => room.people.map((n, i) => `<div class="p"><i style="background:${room.color(n)}"></i>${esc(n)}${i ? "" : "👑"}</div>`).join("");
+function people() {
+  if (room.state === "join" || room.state === "lobby") lobby();
+  const on = room.state === "on"; $("who").hidden = !on; $("app").classList.toggle("room", on); $("tList").innerHTML = rows();
+  const p = room.people; $("who").innerHTML = p.slice(0, 3).map(n => `<i style="background:${room.color(n)}">${esc([...n][0] || "")}</i>`).join("") + (p.length > 3 ? `<b>+${p.length - 3}</b>` : "");
+}
+function talk() { const t = $("talk"); t.hidden = !t.hidden; if (!t.hidden) { $("who").classList.remove("new"); $("tLog").scrollTop = 1e9; } else $("tText").blur(); }
+function heard(who, s) {
+  const e = document.createElement("div"), b = document.createElement("b"); b.textContent = who; b.style.color = room.color(who); e.append(b, " " + s); $("tLog").append(e); while ($("tLog").children.length > 200) $("tLog").firstChild.remove(); $("tLog").scrollTop = 1e9;
+  if (who !== room.me && $("talk").hidden) { $("who").classList.add("new"); toast(`${who}: ${s}`); }
+}
+$("who").onclick = talk; $("tOut").onclick = () => room && room.close("out");
+$("tSend").onclick = () => { if (room) room.say($("tText").value); $("tText").value = ""; };
+$("tText").addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Enter" && !e.isComposing) $("tSend").onclick(); });
+const kind = s => (T.courses(`COURSE:${s}\n#START\n#END`)[0] || {}).name;
+// 部屋の譜面が変わった。始めなら自分の譜面をしまって入れ替える
+function roomText(ops, first) {
+  if (first) {
+    mine = { doc, course, fname, undo, redo, view, song: A.track.bytes && { bytes: A.track.bytes, name: A.track.name } }; songNo++; A.track.bytes = A.track.buf = A.track.peaks = null;
+    undo = []; redo = []; sel.clear(); view = 0; aim = null; course = Math.max(0, T.courses(room.ot.text).findIndex(x => x.name === kind(room.course))); fname = ""; $("sheet").hidden = true;
+  }
+  const d = T.parse(room.ot.text, course) || T.parse(room.ot.text, 0); if (!d) return first && toast("#START が見つかりません");
+  const off = c.offset, bpm = c.bars; use(d); if (first) val.BPMCHANGE = num(c.bpm0); if (!playing) return;
+  // 流している間: 時刻が変わっていなければ、まだ並べていない打音だけ差し替える
+  const now = playing.pos, i = T.barAtW(c, view), same = c.offset === off && bpm[i] && Math.abs(bpm[i].sec - c.bars[i].sec) < 1e-6; if (!same) { A.stop(); playing = null; return play(now); }
+  playing.q = c.hits = hits(); playing.i = from(playing.q, playing.until ?? now);
+}
+function seeCourse(k) { if (playing) stop(); course = k; roomText(null); }
+async function roomSong(bytes, name) {
+  const no = ++songNo, at = playing && playing.pos; if (playing) stop(); try { if (!await A.load(bytes, last(c.wave || "") || name) || no !== songNo) return; toast(A.track.name); } catch (_) { if (no === songNo) { A.track.bytes = null; toast("この音源は読めませんでした"); } }
+  wake(); if (at) play(at);
+}
+function ended(why) {
+  const had = !!mine; $("talk").hidden = true; $("who").hidden = true; $("app").classList.remove("room"); if (playing) stop();
+  if (!had) { room = null; $("sheet").hidden = true; return ENDS[why] && toast(ENDS[why]); }
+  // 部屋の譜面は端末に残らないので、しまう前に書き出せるようにする
+  sheet(`<h2>${ENDS[why] || "退室しました"}</h2><button class="b" id="eZip">合作の譜面を zip で書き出す</button><button class="b pri" id="yes">自分の譜面に戻る</button>`); $("card").dataset.hold = "1";
+  $("eZip").onclick = () => output(true, () => ended(why)); $("yes").onclick = home;
+}
+async function home() {
+  const m = mine; mine = room = null; $("sheet").hidden = true; closeAsk(); songNo++; A.track.bytes = A.track.buf = A.track.peaks = null; sel.clear();
+  ({ undo, redo, course, fname } = m); view = m.view; aim = null; doc = m.doc; use(doc); val.BPMCHANGE = num(c.bpm0); buttons();
+  if (m.song) { const no = songNo; try { if (await A.load(m.song.bytes, m.song.name) && no === songNo) { wake(); await K.put(m.song.bytes, m.song.name); } } catch (_) { } }
+}
+
 /* PC で試すとき用 */
 addEventListener("keydown", e => {
   if (onKey) { const k = { Backspace: "back", Enter: "ok", Escape: "x" }[e.key] || (/^[\d.]$/.test(e.key) ? e.key : ""); if (k) { e.preventDefault(); return onKey(k); } }
@@ -807,6 +877,6 @@ setAuto(auto);
 if (saved && open(saved.text, saved.course, saved.name || "")) restore(); else open(SAMPLE);
 new ResizeObserver(orient).observe(document.body); addEventListener("orientationchange", () => setTimeout(orient, 200)); orient();
 // 試験から中を見るための口
-window.neo = { get s() { return { doc, c, view, aim, ppw: ppw(), grid, playing, undo: undo.length, L, brush, auto, rate, turn, mode, pen, val, chips, song: songBox(), selOn, sel: [...sel], clip: clip && clip.items.length, se: A.loaded(), peaks: A.track.peaks && A.track.peaks.length, track: A.track.bytes && [A.track.name, A.track.bytes.byteLength] }; }, text: () => T.build(doc), open, setGrid, files, draw, pack };
+window.neo = { get room() { return room; }, get s() { return { doc, c, view, aim, ppw: ppw(), grid, playing, undo: undo.length, L, brush, auto, rate, turn, mode, pen, val, chips, song: songBox(), selOn, sel: [...sel], clip: clip && clip.items.length, se: A.loaded(), peaks: A.track.peaks && A.track.peaks.length, track: A.track.bytes && [A.track.name, A.track.bytes.byteLength] }; }, text: () => T.build(doc), open, setGrid, files, draw, pack };
 // 電波が無くても開けるように(https のときだけ使える)
 if ("serviceWorker" in navigator && (location.protocol === "https:" || /[?&]sw\b/.test(location.search))) navigator.serviceWorker.register("sw.js").catch(() => { });

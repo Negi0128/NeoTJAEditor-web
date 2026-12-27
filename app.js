@@ -194,12 +194,20 @@ function hits() {
   return q.sort((a, b) => a[0] - b[0]);
 }
 const from = (q, s) => { let i = 0; while (i < q.length && q[i][0] < s - 1e-6) i++; return i; };
+const endSec = () => Math.max(c.bars[c.written] ? c.bars[c.written].sec : 0, A.track.buf ? A.track.buf.duration + c.offset : 0) + .5;
+let soon = 0;
+function press() {
+  const no = ++soon; if (playing) return stop();
+  let s = secW(aim ?? view); if (s > endSec() - .8) { s = Math.min(0, c.offset); view = 0; }   // 終わりにいるときは頭から
+  // 別のアプリから戻った直後は音の時計が止まっている。動き出してから始める
+  A.wake(); if (A.live()) return play(s);
+  const t = Date.now(), f = () => { if (no !== soon || playing) return; if (A.live() || Date.now() - t > 1500) play(s); else setTimeout(f, 30); }; f();
+}
 function play(s = secW(aim ?? view)) {
   A.wake();
   if (A.track.bytes && !A.track.buf) return toast("音源を読み込んでいます");
   const run = A.start(s - c.offset, rate), q = c.hits || (c.hits = hits()); aim = null;
-  playing = { at: s, run, q, i: from(q, s), pos: s,
-    end: Math.max(c.bars[c.written] ? c.bars[c.written].sec : 0, A.track.buf ? A.track.buf.duration + c.offset : 0) + .5 };
+  playing = { at: s, run, q, i: from(q, s), pos: s, t0: performance.now(), end: endSec() };
   $("playIcon").setAttribute("d", "M7 5h4v14H7zM13 5h4v14h-4z"); wake();
 }
 function stop() {
@@ -209,7 +217,9 @@ function stop() {
 }
 // 音は絵と別に並べる(絵が止まっても打音が抜けないように)
 function pump() {
-  const p = playing; if (!p) return;
+  let p = playing; if (!p) return;
+  // 音の時計が実際の時間より先へ飛んだら(iPhone で起きうる)、続きから並べ直す
+  if (p.run.now() + c.offset - p.at > ((performance.now() - p.t0) / 1000 + .7) * rate) { A.stop(); playing = null; play(p.pos); p = playing; if (!p) return; }
   const until = p.run.now() + c.offset + .45 * rate;
   p.until = until; while (p.i < p.q.length && p.q[p.i][0] < until) { const [s, k] = p.q[p.i++]; if (auto) A.hit(k, p.run.when(s - c.offset)); }
 }
@@ -458,7 +468,7 @@ function tick(t) {
   const dt = Math.min(.05, Math.max(0, (t - lastT) / 1000)); lastT = t;
   let busy = false;
   if (playing) {
-    const p = playing; busy = true; pump();
+    pump(); const p = playing; busy = true;
     // 音の時計は飛び飛びに進むので、画面の時計でつないで少しずつ合わせる
     const now = Math.max(p.at, p.run.now() + c.offset), next = p.t ? p.pos + (t - p.t) / 1000 * rate : now;
     p.pos = now <= p.at ? p.at : Math.abs(now - next) > .05 ? now : Math.max(p.pos, next + (now - next) * .08); p.t = t;
@@ -480,7 +490,7 @@ function tick(t) {
 const HOLD = 420;
 document.querySelectorAll("#tabs button").forEach(b => b.addEventListener("pointerdown", e => { e.preventDefault(); if (!b.disabled) setMode(b.dataset.m); }));
 const down = (id, f) => $(id).addEventListener("pointerdown", e => { e.preventDefault(); A.wake(); $("pop").hidden = true; f(e); });
-down("play", () => playing ? stop() : play());
+down("play", press);
 down("undo", () => back(undo, redo)); down("redo", () => back(redo, undo));
 down("auto", () => setAuto(!auto)); down("sel", () => setSel(!selOn));
 down("eCopy", copy); down("eCut", () => { if (copy()) drop2(); }); down("ePaste", paste); down("eDel", drop2); down("eNone", () => { sel.clear(); buttons(); wake(); });
@@ -937,7 +947,7 @@ async function home() {
 addEventListener("keydown", e => {
   if (onKey) { const k = { Backspace: "back", Enter: "ok", Escape: "x" }[e.key] || (/^[\d.]$/.test(e.key) ? e.key : ""); if (k) { e.preventDefault(); return onKey(k); } }
   if (!$("sheet").hidden || !$("ask").hidden && e.target.closest("#ask") || e.ctrlKey && !/^[zy]$/i.test(e.key)) return;
-  const f = { arrowleft: () => go(Math.max(0, (aim ?? view) - 1 / grid)), arrowright: () => go((aim ?? view) + 1 / grid), " ": () => playing ? stop() : play(),
+  const f = { arrowleft: () => go(Math.max(0, (aim ?? view) - 1 / grid)), arrowright: () => go((aim ?? view) + 1 / grid), " ": press,
     z: () => e.ctrlKey && back(undo, redo), y: () => e.ctrlKey && back(redo, undo) }[e.key.toLowerCase()];
   if (f) { e.preventDefault(); f(); }
 });

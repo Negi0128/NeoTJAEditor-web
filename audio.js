@@ -33,6 +33,7 @@ export function wake() {
   if (ac.state !== "running") ac.resume();
   return ac;
 }
+export const live = () => !!ac && ac.state === "running";
 let ahead = [];                        // これから鳴る打音
 export function hush() { for (const s of ahead) try { s.stop(); } catch (_) { } ahead = []; }
 export function hit(kind, when = 0) {

@@ -576,6 +576,19 @@ document.addEventListener("touchmove", e => { if (!e.target.closest("#card,#talk
 // 音の口は、指が離れた所でも起こす(iPhone は pointerdown だけだと起きない版がある)
 for (const n of ["touchend", "click"]) document.addEventListener(n, () => A.wake(), { passive: true });
 
+// 横向きのキーボードは画面のほとんどを隠すので、打っている欄だけを、見えている所の一番上へ出す
+let typed = null; const eye = window.visualViewport;
+const lay = () => { if (typed) typed.style.top = (eye ? eye.offsetTop : 0) + "px"; };
+const untype = () => { if (typed) { typed.classList.remove("typing"); typed.style.top = ""; typed = null; } };
+document.addEventListener("focusin", e => {
+  if (!e.target.matches("input:not([type=file])") || !matchMedia("(pointer:coarse)").matches) return;
+  const h = e.target.closest(".f,#tIn,#ask"); if (h !== typed) untype(); typed = h; if (h) { h.classList.add("typing"); lay(); }
+});
+// 隣のボタンを押した指が離れるまでは動かさない
+document.addEventListener("focusout", () => setTimeout(() => { if (!document.activeElement || !document.activeElement.matches("input:not([type=file])")) { untype(); scrollTo(0, 0); } }, 250));
+if (eye) for (const n of ["resize", "scroll"]) eye.addEventListener(n, lay);
+$("card").addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing && e.target.matches("input")) e.target.blur(); });
+
 /* ---- 札と窓 ---- */
 function pop(side, list, now, f) {
   const el = $("pop"); if (!el.hidden && el.className === side) { el.hidden = true; return; }
@@ -802,9 +815,10 @@ let room = null, mine = null;
 const ENDS = { kicked: "ホストによってルームから外されました", full: "ルームは満員です", old: "この招待コードは終わったルームのものです", fail: "ルームに接続できませんでした", lost: "ホストとの接続が切れました" };
 const saved2 = (k, v) => { try { if (v !== undefined) localStorage.setItem(k, v); return localStorage.getItem(k) || ""; } catch (_) { return ""; } };
 function enter() {
-  sheet(`<h2>ルームに入室</h2><label class="f"><span>名前</span><input id="rN" value="${esc(saved2("neotja-web-name"))}" autocomplete="off"></label><label class="f"><span>招待コード</span><input id="rC" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+  sheet(`<h2>ルームに入室</h2><label class="f"><span>名前</span><input id="rN" value="${esc(saved2("neotja-web-name"))}" autocomplete="off"></label><div class="f code"><span>招待コード</span><input id="rC" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"><button id="rP">貼り付け</button></div>
     <div class="two"><button class="b" id="no">やめる</button><button class="b pri" id="yes">入室</button></div>`);
   $("no").onclick = () => { $("sheet").hidden = true; };
+  $("rP").onclick = async () => { try { $("rC").value = (await navigator.clipboard.readText()).trim(); } catch (_) { toast("貼り付けできませんでした。欄を長押しして貼ってください"); } };
   $("yes").onclick = () => {
     const name = R.clip($("rN").value), a = R.address($("rC").value, location.protocol === "https:"); if (!name) return toast("名前を入れてください"); if (a.bad) return toast(a.bad);
     saved2("neotja-web-name", name); const id = saved2("neotja-web-id") || saved2("neotja-web-id", [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, "0")).join(""));

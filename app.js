@@ -713,12 +713,13 @@ $("sheet").addEventListener("click", e => { if (e.target === $("sheet") && !$("c
 $("menu").onclick = () => {
   if (playing) stop();
   const text = T.build(doc), list = T.courses(text);
-  sheet(`<h2>${esc(c.title || "無題")}</h2>
-    ${room ? "" : `<label class="b pri">開く<input type="file" id="fOpen" multiple></label>`}
-    ${list.length > 1 ? list.map((x, i) => `<button class="b${i === course ? " on" : ""}" data-k="${i}">${esc(x.name)} ★${esc(x.level)}</button>`).join("") : ""}
-    <div class="two"><button class="b" id="fZip">zip で書き出す</button><button class="b" id="fTwo">tja と ogg で書き出す</button></div>
-    ${room ? "" : `<div class="tri"><button class="b" id="fBpm">BPM</button><button class="b" id="fMeter">拍子</button><button class="b" id="fOff">OFFSET</button></div>
-    <div class="tri"><button class="b" id="fInfo">曲の情報</button><button class="b" id="fNew">新しい譜面</button><button class="b" id="fRoom">合作に入室</button></div>`}`);
+  const row = (name, html) => `<section><h3>${name}</h3><div>${html}</div></section>`, b = (id, name) => `<button class="b" id="${id}">${name}</button>`;
+  sheet(`<h2>${esc(c.title || "無題")}</h2>`
+    + (room ? "" : row("ファイル", `<label class="b">開く<input type="file" id="fOpen" multiple></label>` + b("fNew", "新しい譜面")))
+    + row("書き出し", b("fZip", "zip") + b("fTwo", "tja と ogg"))
+    + (list.length > 1 ? row("コース", list.map((x, i) => `<button class="b${i === course ? " on" : ""}" data-k="${i}">${esc(x.name)} ★${esc(x.level)}</button>`).join("")) : "")
+    + (room ? "" : row("譜面", b("fInfo", "曲の情報") + b("fBpm", "BPM") + b("fMeter", "拍子") + b("fOff", "OFFSET")) + row("合作", b("fRoom", "ルームに入室"))));
+  $("card").classList.add("menu");
   const h = T.heads(doc), shut = f => () => { $("sheet").hidden = true; f(); };
   $("fZip").onclick = () => output(true); $("fTwo").onclick = () => output(false);
   $("card").querySelectorAll("[data-k]").forEach(b => { b.onclick = () => { if (room) seeCourse(+b.dataset.k); else open(text, +b.dataset.k, fname); $("sheet").hidden = true; }; });

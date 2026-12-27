@@ -745,18 +745,43 @@ function output(asZip) {
 }
 const drop = () => { songNo++; A.track.bytes = A.track.buf = A.track.peaks = null; K.del().catch(() => { }); };
 let songNo = 0;
+const isTja = f => /\.tja$/i.test(f.name), isSnd = f => /^audio\//.test(f.type) || /\.(ogg|mp3|wav|m4a|aac|flac|opus)$/i.test(f.name), last = s => s.split(/[\\/]/).pop();
 async function files(list) {
   $("sheet").hidden = true;
-  const tja = list.find(f => /\.tja$/i.test(f.name)), snd = list.find(f => f !== tja && (/^audio\//.test(f.type) || /\.(ogg|mp3|wav|m4a|aac|flac|opus)$/i.test(f.name)));
-  if (!tja && !snd) return toast("譜面（.tja）か音源を選んでください");
-  if (tja && open(T.decode(await tja.arrayBuffer()), 0, tja.name.replace(/\.tja$/i, "")) && !snd) { drop(); toast(c.wave ? `音源は「${c.wave}」です` : "譜面を開きました"); }
-  if (snd) await sound(snd, snd.name);
+  const tja = list.find(isTja), snd = list.find(f => f !== tja && isSnd(f)), z = list.find(f => /\.zip$/i.test(f.name) || /zip/.test(f.type));
+  if (!tja && !snd && z) return unpack(z);
+  if (!tja && !snd) return toast("譜面（.tja）か音源か zip を選んでください");
+  if (tja && !open(T.decode(await tja.arrayBuffer()), 0, tja.name.replace(/\.tja$/i, ""))) return;
+  if (snd) await sound(snd, snd.name); else { drop(); want(); }
+}
+// 譜面だけを開いたとき、続けて音源を選んでもらう(iPhone では、選ばれていないファイルを読めない)
+function want() {
+  sheet(`<h2>${esc(c.title || "無題")}</h2><label class="b pri" id="sPick"><span>${c.wave ? esc(last(c.wave)) + " を選ぶ" : "音源を選ぶ"}</span><input type="file" id="sFile"></label><button class="b" id="no">音源なしで進む</button>`);
+  $("no").onclick = () => { $("sheet").hidden = true; };
+  $("sFile").onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return; if (!isSnd(f)) return toast("音源を選んでください"); $("sheet").hidden = true; if (await sound(f, f.name) === false) want(); };
+}
+// zip の中の譜面と、その WAVE の音源を開く。譜面がいくつもあれば選んでもらう
+async function unpack(z) {
+  const no = songNo, fail = () => toast("この zip は開けませんでした"); let all; toast("zip を読み込んでいます");
+  try { all = await O.unzip(z); } catch (_) { return fail(); } if (no !== songNo) return;
+  const list = all.filter(isTja), dirOf = f => f.name.slice(0, -last(f.name).length || undefined), low = s => last(s).normalize("NFC").toLowerCase();
+  const pick = async t => {
+    $("sheet").hidden = true;
+    try {
+      const text = T.decode((await t.read()).buffer); if (no !== songNo || !open(text, 0, last(t.name).replace(/\.tja$/i, ""))) return;
+      const near = all.filter(f => isSnd(f) && dirOf(f) === dirOf(t)), s = c.wave ? near.find(f => low(f.name) === low(c.wave)) || (near.length === 1 && list.length === 1 && near[0]) : near.length === 1 && near[0];
+      drop(); if (!s) return want(); const at = songNo, b = await s.read(); if (at === songNo && await sound(b.buffer, last(s.name)) === false) want();
+    } catch (_) { fail(); }
+  };
+  if (!list.length) return toast("zip の中に譜面（.tja）がありません");
+  if (list.length === 1) return pick(list[0]);
+  sheet(list.map((t, i) => `<button class="b" data-z="${i}"><span>${esc(last(t.name).replace(/\.tja$/i, ""))}</span></button>`).join("")); $("card").querySelectorAll("[data-z]").forEach(b => { b.onclick = () => pick(list[+b.dataset.z]); });
 }
 // 音源を読み、端末にも残す。src は ファイル か 中身
 async function sound(src, name) {
   if (playing) stop(); drop(); const no = songNo; toast("音源を読み込んでいます");
   try { const b = src.arrayBuffer ? await src.arrayBuffer() : src; if (no !== songNo || !await A.load(b, name)) return; }
-  catch (_) { if (no === songNo) { drop(); toast("この音源は読めませんでした"); } return; }
+  catch (_) { if (no === songNo) { drop(); toast("この音源は読めませんでした"); return false; } return; }
   toast(name); wake();
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { }); await K.put(A.track.bytes, name); } catch (_) { if (no === songNo) toast("空きが足りず、音源を端末に残せませんでした"); }
 }

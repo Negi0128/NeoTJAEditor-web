@@ -37,4 +37,24 @@ export function zip(files, now = new Date()) {
   const size = dir.reduce((s, b) => s + b.length, 0);
   return new Blob([...parts, ...dir, head(0x06054B50, 18, [[2, 0], [2, 0], [2, files.length], [2, files.length], [4, size], [4, at], [2, 0]])], { type: "application/zip" });
 }
+// zip の中身の一覧 [{ name, read() }]。大きな zip でも、要る所だけを読む。読めない zip は投げる
+export async function unzip(blob) {
+  const get = async (a, n) => new DataView(await blob.slice(a, a + n).arrayBuffer()), from = Math.max(0, blob.size - 65557), tail = await get(from, 65557);
+  let e = tail.byteLength - 22; while (e >= 0 && tail.getUint32(e, true) !== 0x06054B50) e--; if (e < 0) throw Error("zip ではない");
+  const size = tail.getUint32(e + 12, true), at = tail.getUint32(e + 16, true), n = tail.getUint16(e + 10, true), v = await get(at, size), list = [];
+  for (let i = 0, p = 0; i < n; i++) {
+    if (v.getUint32(p, true) !== 0x02014B50) throw Error("壊れた zip");
+    const flag = v.getUint16(p + 8, true), how = v.getUint16(p + 10, true), sum = v.getUint32(p + 16, true), packed = v.getUint32(p + 20, true), full = v.getUint32(p + 24, true), nl = v.getUint16(p + 28, true), pos = v.getUint32(p + 42, true), raw = new Uint8Array(v.buffer, p + 46, nl);
+    let name; try { name = new TextDecoder("utf-8", { fatal: true }).decode(raw); } catch (_) { name = new TextDecoder("shift_jis").decode(raw); }
+    p += 46 + nl + v.getUint16(p + 30, true) + v.getUint16(p + 32, true); name = name.normalize("NFC").replace(/\\/g, "/");
+    if (/\/$|(^|\/)(__MACOSX\/|\._)/.test(name)) continue;
+    list.push({ name, read: async () => {
+      if (flag & 1 || how !== 0 && how !== 8 || full > 4e8) throw Error("開けない形");
+      const h = await get(pos, 30), a = pos + 30 + h.getUint16(26, true) + h.getUint16(28, true), part = blob.slice(a, a + packed);
+      const b = new Uint8Array(await (how ? new Response(part.stream().pipeThrough(new DecompressionStream("deflate-raw"))) : part).arrayBuffer());
+      if (b.length !== full || crc(b) !== sum) throw Error("中身が壊れている"); return b;
+    } });
+  }
+  return list;
+}
 export const safe = s => s.replace(/[\\/:*?"<>|\x00-\x1f]/g, "_").replace(/^[\s.]+|[\s.]+$/g, "").slice(0, 80);

@@ -154,3 +154,18 @@ export async function again() {
   } finally { window.AudioContext = N; }
   return o;
 }
+// 譜面だけ・zip を開く
+export async function zips() {
+  const O = await import("/out.js"), o = {}, enc = s => new TextEncoder().encode(s), wav = n => { const b = new Uint8Array(44 + n), v = new DataView(b.buffer); [["RIFF", 0], ["WAVEfmt ", 8], ["data", 36]].forEach(([s, p]) => b.set(enc(s), p)); v.setUint32(4, 36 + n, true); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 8000, true); v.setUint32(28, 16000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); v.setUint32(40, n, true); return b; };
+  const tja = (t, w) => enc(`TITLE:${t}\nBPM:120\n${w ? "WAVE:" + w + "\n" : ""}COURSE:Oni\n#START\n1,\n#END\n`), now = () => [neo.s.c.title, neo.s.track, $("sheet").hidden ? "" : $("card").innerText.replace(/\n+/g, "|"), $("toast").textContent];
+  const go = async (...f) => { await neo.files(f); await wait(150); return now(); }, z = (l, n = "a.zip") => new File([O.zip(l)], n), F = (b, n) => new File([b], n);
+  const pick = async f => { const d = new DataTransfer(); d.items.add(f); $("sFile").files = d.files; $("sFile").dispatchEvent(new Event("change")); await wait(300); return now(); };
+  o.only = await go(F(tja("甲", "曲.wav"), "a.tja")); o.wrong = await pick(F(enc("x"), "a.txt")); o.broken = await pick(F(enc("x"), "a.wav")); o.picked = await pick(F(wav(4000), "曲.wav"));
+  o.noWave = await go(F(tja("乙"), "a.tja")); $("no").click(); o.skip = now(); o.both = await go(F(wav(4000), "x.wav"), F(tja("丙", "x.wav"), "x.tja"));
+  const p = neo.pack(); o.ours = await go(z(p.list));
+  o.many = await go(z([{ name: "一/a.tja", bytes: tja("一", "s.wav") }, { name: "一/s.wav", bytes: wav(2000) }, { name: "二/b.tja", bytes: tja("二", "S.wav") }, { name: "二/s.wav", bytes: wav(6000) }]));
+  $("card").querySelectorAll("[data-z]")[1].click(); await wait(300); o.second = now();
+  o.noSong = await go(z([{ name: "a.tja", bytes: tja("丁", "無い.wav") }])); const keep = async (...f) => (await go(...f)).slice(0, 2).concat($("toast").textContent);
+  o.noTja = await keep(z([{ name: "a.txt", bytes: enc("x") }])); o.junk = await keep(F(enc("PK junk"), "b.zip"));
+  const bad = new Uint8Array(await O.zip([{ name: "a.tja", bytes: tja("壊", "") }]).arrayBuffer()); bad[45] ^= 1; o.crc = await keep(F(bad, "c.zip")); return o;
+}

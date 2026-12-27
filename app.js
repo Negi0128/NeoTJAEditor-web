@@ -5,6 +5,7 @@ import { take } from "./take.js";
 import * as O from "./out.js";
 import * as R from "./room.js";
 import * as F from "./fire.js";
+import * as N from "./tap.js";
 import * as S from "./share.js";
 import { apply, transform, History } from "./ot.js";
 
@@ -188,7 +189,7 @@ function hits() {
   const q = [];
   for (const n of c.notes) {
     if (!n.end) { q.push([n.sec, n.type]); continue; }
-    const s1 = n.end.sec, v = n.type === "b" ? 45 : 18;
+    const s1 = n.end.sec, v = n.type === "b" ? N.POP : N.ROLL;
     let k = Math.floor((s1 - n.sec) * v + 1e-6); if (n.type === "b") k = Math.min(k, n.count);
     for (let i = 0; i < k; i++) q.push([n.sec + i * (n.type === "b" ? 1 / v : (s1 - n.sec) / k), "d"]);
   }
@@ -276,9 +277,9 @@ function dot(k, x, y, r, t) {
   r = big(t, r);
   for (const [q, col] of [[r, "#1a1a1a"], [r - 1, C.cream], [r * .8, colOf(t)]]) { k.beginPath(); k.arc(x, y, q, 0, 7); k.fillStyle = col; k.fill(); }
 }
-function long(k, x, x2, y, r, t, n) {
+function long(k, x, x2, y, r, t, n, hot) {
   r = big(t, r); k.lineCap = "round";
-  for (const [q, col] of [[2 * r, "#1a1a1a"], [2 * r - 2, C.cream], [1.6 * r, colOf(t)]]) { k.beginPath(); k.moveTo(x, y); k.lineTo(x2, y); k.lineWidth = q; k.strokeStyle = col; k.stroke(); }
+  for (const [q, col] of [[2 * r, "#1a1a1a"], [2 * r - 2, C.cream], [1.6 * r, hot || colOf(t)]]) { k.beginPath(); k.moveTo(x, y); k.lineTo(x2, y); k.lineWidth = q; k.strokeStyle = col; k.stroke(); }
   k.lineCap = "butt";
   if (n) { k.font = `800 ${r * .95}px ${FONT}`; k.textAlign = "center"; k.textBaseline = "middle"; k.fillStyle = "#3a1c00"; k.fillText(String(n), x, y + .5); }
 }
@@ -368,25 +369,25 @@ function drawPlay() {
   if (calm) { g.beginPath(); g.arc(jx, my, 26 * ps, 0, 7); g.fillStyle = "#555252"; g.fill(); }
   for (let i = 0; i < c.written; i++) { const b = c.bars[i]; if (!b.show) continue; const x = at(b); if (x > x0 - 2 && x < W + 2) box(x - 1, py, 2, ph, "#ccc"); }
   const cap = (t, x) => { g.font = `800 ${Math.max(9, 17.5 * ps)}px ${FONT}`; g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round"; g.lineWidth = 3; g.strokeStyle = "#000"; g.strokeText(t, x, fy); g.fillStyle = "#fff"; g.fillText(t, x, fy); };
-  const size = n => big(n.type, 1) > 1 ? 53 * ps / 1.4 : r;
+  let air = null; const size = n => big(n.type, 1) > 1 ? 53 * ps / 1.4 : r;
   for (let i = c.notes.length - 1; i >= 0; i--) {
     const n = c.notes[i];
     if (!n.end) { if (past(n.sec)) continue; const x = at(n); if (x < x0 - 60 || x > W + 60) continue; dot(g, x, my, size(n), n.type); cap(c.caps[i], x); continue; }
-    if (past(n.end.sec)) continue;
-    if (n.type === "b") {                    // 風船は判定枠で止まり、残りの数が減って割れる
-      const k = past(n.sec) ? Math.floor((s - n.sec) * 45 + 1e-6) + 1 : 0; if (k >= n.count) continue;
-      const x = k ? jx : at(n); if (x < x0 - 60 || x > W + 60) continue;
-      long(g, x, x + 1.7 * r, my, r, "b", n.count - k); cap(c.caps[i], x); continue;
+    if (n.type === "b") {                    // 風船は判定枠に着いたら、ふくらむ絵に替わる(下で描く)
+      if (past(n.sec)) { if (s < n.end.sec + N.BURST) air = n; continue; }
+      const x = at(n); if (x < x0 - 60 || x > W + 60) continue;
+      long(g, x, x + 1.7 * r, my, r, "b", n.count); cap(c.caps[i], x); continue;
     }
     const x = at(n), e = n.end.bpm ? at(n.end) : at(n, n.end.sec); if (Math.max(x, e) < x0 - 60 || Math.min(x, e) > W + 60) continue;
-    long(g, x, e, my, size(n), n.type); cap(c.caps[i], x);
+    long(g, x, e, my, size(n), n.type, 0, past(n.sec) && N.heat(n, s)); cap(c.caps[i], x);
   }
-  g.restore();
+  g.restore(); if (air) N.balloon(g, jx, my, ps, air, s);
   // 叩いた瞬間に「良」が判定枠の上へ出て、上へ流れて消える
   if (playing) {
     let a = 0, b = c.combo.length; while (a < b) { const m = (a + b) >> 1; if (c.combo[m] <= s) a = m + 1; else b = m; }
     const t = a ? s - c.combo[a - 1] : 9; if (t < .4) { const u = t / .4, y = my - 62 * ps - 26 * ps * (1 - (1 - u) ** 2); g.globalAlpha = Math.min(1, (1 - u) / .4); g.font = `800 ${44 * ps}px ${FONT}`; g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round"; g.lineWidth = 9 * ps; g.strokeStyle = "#14161b"; g.strokeText("良", jx, y); g.fillStyle = "#ffe95c"; g.fillText("良", jx, y); g.globalAlpha = 1; }
   }
+  { const q = N.now(c.notes, s), room = py - topH - 4; if (q) { g.globalAlpha = q.a; if (q.balloon) N.bubble(g, jx + 24 * ps, py + 2 * ps, Math.min(room, 100 * ps), q.count, FONT); else N.fan(g, jx, py + 4 * ps, Math.min(room, 128 * ps), q.count, FONT); g.globalAlpha = 1; } }
   // 太鼓。叩いた所が光る(大は左右とも)。右手から交互
   box(0, py - 3, px0, 3, "#000"); box(0, py, px0, ph + pf, "#1c1e24"); box(px0, py, 4, ph + pf, "#000");
   const cx = pl + 60, cy = py + (ph + pf) / 2, q = Math.min(54, (ph + pf) / 2 - 6), lit = {}, H = c.hits;

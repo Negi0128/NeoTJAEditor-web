@@ -43,3 +43,23 @@ export class Client {
     Object.assign(this, { text, sent, wait, rev }); return out;
   }
 }
+// op を打ち消す操作。1か所では必ず「消してから入れる」順にする。逆だと、同じ所へほかの人が足した小節の手前に入って、小節の途中で切れる
+export function invert(op, text) {
+  const a = Array.from(text), out = []; let i = 0, cut = 0, put = ""; const flush = () => { push(out, -cut); push(out, put); cut = 0; put = ""; };
+  for (const c of op) { if (typeof c === "string") cut += size(c); else if (c > 0) { flush(); push(out, c); i += c; } else { put += a.slice(i, i - c).join(""); i -= c; } }
+  flush(); return out;
+}
+const gone = op => op.reduce((n, c) => c < 0 ? n - c : n, 0);
+// 自分が書いた分だけの履歴。上の1つは今の本文に、その下は上を戻した後の本文に当てる形で持つ
+export class History {
+  constructor() { this.undo = []; this.redo = []; }
+  static slide(list, op) { for (let i = list.length - 1; i >= 0; i--) { const e = list[i], [a, b] = transform(e.op, op); list[i] = { op: a, n: e.n }; op = b; } }
+  // ほかの人の書き換えが当たった
+  remote(op) { History.slide(this.undo, op); History.slide(this.redo, op); }
+  // 自分が op を当てた(before はその前の本文)。to は積む山
+  record(op, before, to) { if (!to) { this.redo = []; to = "undo"; } const inv = invert(op, before); this[to].push({ op: inv, n: gone(inv) }); if (this[to].length > 300) this[to].shift(); }
+  top(k) { return this[k][this[k].length - 1]; }
+  // 戻す所をほかの人が書き直していたら true。そのまま戻すと字が余って小節がずれる
+  stale(k) { const e = this.top(k); return gone(e.op) < e.n; }
+  drop(k, text) { const e = this[k].pop(); History.slide(this[k], invert(e.op, text)); }
+}

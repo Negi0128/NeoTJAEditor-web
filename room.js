@@ -23,7 +23,10 @@ const sha = async t => [...new Uint8Array(await crypto.subtle.digest("SHA-1", ne
 
 // on: { change(), text(edits|null), song(bytes, name), load(0〜1), chat(who, text), end(理由), say(文) }
 export class Room {
-  constructor(on, id) { this.on = on; this.id = id; this.state = "off"; this.me = ""; this.people = []; this.colors = {}; this.allowed = new Set(); this.info = {}; this.log = []; this.ot = null; this.course = ""; this.song = ""; this.waited = 0; }
+  constructor(on, id) { this.on = on; this.id = id; this.state = "off"; this.me = ""; this.people = []; this.colors = {}; this.allowed = new Set(); this.info = {}; this.log = []; this.ot = null; this.course = ""; this.song = ""; this.waited = 0; this.locks = new Map(); this.told = new Map(); }
+  // 書いた小節を3秒だけ守る(PC 版と同じ)
+  lock(keys) { const now = Date.now(), list = []; for (const q of keys) { const k = q.join("\n"); if (now - (this.told.get(k) || 0) > 500) { this.told.set(k, now); list.push(q); } } if (list.length) this.send({ t: "lock", who: this.me, keys: list }); }
+  holder(keys) { const now = Date.now(); for (const q of keys) { const l = this.locks.get(q.join("\n")); if (l && l.who !== this.me && l.until > now) return l.who; } return ""; }
   color(n) { const i = this.colors[n]; return COLORS[(Number.isInteger(i) && i >= 0 ? i : 0) % COLORS.length]; }
   async join({ url, name }, me) {
     this.me = me; this.state = "join"; this.on.change(); const live = () => this.state === "join";
@@ -61,6 +64,7 @@ export class Room {
     }
     else if (m.t === "ops" && this.ot) { try { this.on.text(this.ot.remote(list(m.ops), rev)); } catch (_) { this.send({ t: "resync" }); } }
     else if (m.t === "ack" && this.ot) { const o = this.ot.ack(rev); if (o) this.send({ t: "ops", ...o }); }
+    else if (m.t === "lock") { const who = S(m.who); if (who && who !== this.me) { for (const q of list(m.keys).slice(0, 999)) if (Array.isArray(q) && Number.isInteger(q[1])) this.locks.set(S(q[0]) + "\n" + q[1], { who, until: Date.now() + 3000 }); this.on.lock(); } }
     else if (m.t === "sum" && this.ot) this.check(rev, S(m.hash));
     else if (m.t === "song_begin") { this.recv = m.size > 0 && m.size <= BIG ? { name: S(m.name), size: m.size, got: 0, parts: [] } : null; if (this.recv) this.on.load(0); else this.on.say("音源が大きすぎるので受け取れません"); }
     else if (m.t === "song_end" && this.recv) { const r = this.recv; this.recv = null; if (r.got === r.size) new Blob(r.parts).arrayBuffer().then(b => this.state === "on" && this.on.song(b, r.name)); else { this.song = ""; this.on.say("音源を受け取れませんでした"); } }

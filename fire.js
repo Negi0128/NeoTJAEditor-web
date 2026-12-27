@@ -6,8 +6,8 @@ function tail(g, x, y, r, a, len, col) {
   g.beginPath(); g.arc(x, y, r, a + s, a - s + 2 * Math.PI); g.quadraticCurveTo(...p(a - .36, 1.2), tx, ty); g.quadraticCurveTo(...p(a + .12, 1.3), ...p(a + s, 1)); g.closePath(); g.fillStyle = col; g.fill();
 }
 export function fire(g, x, y, r, t, out) {
-  const a = -.82 + .05 * Math.sin(t * 9), k = r * (1 + .15 * Math.max(0, 1 - t / .15)), w = Math.sin(t * 15), R = .94 * k; g.save(); g.globalAlpha = .82 * Math.max(0, 1 - out / OUT);
-  tail(g, x, y, k * 1.08, a, 2.35 + .12 * w, "#f0643c"); tail(g, x, y, k, a + .03, 1.85 - .1 * w, "#f78c2c");
+  const a = -.82 + .1 * Math.sin(t * 9), k = r * (1 + .3 * (1 - Math.min(1, Math.max(0, t - .05) / .2)) ** 2), w = Math.sin(t * 15), R = .94 * k; g.save(); g.globalAlpha = .82 * Math.max(0, 1 - out / OUT);
+  tail(g, x, y, k * 1.08, a, 2.35 + .24 * w, "#f0643c"); tail(g, x, y, k, a + .03, 1.85 - .2 * w, "#f78c2c");
   g.globalAlpha = Math.max(0, 1 - out / OUT); g.beginPath(); g.arc(x, y, R, 0, 7); g.fillStyle = "#f7a021"; g.fill();
   g.beginPath(); g.arc(x, y, R * .9, 0, 7); g.lineWidth = Math.max(1.5, r * .05); g.strokeStyle = "#ffdc3c"; g.stroke(); g.restore();
 }

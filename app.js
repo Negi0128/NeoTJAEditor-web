@@ -382,6 +382,11 @@ function drawPlay() {
     long(g, x, e, my, size(n), n.type); cap(c.caps[i], x);
   }
   g.restore();
+  // 叩いた瞬間に「良」が判定枠の上へ出て、上へ流れて消える
+  if (playing) {
+    let a = 0, b = c.combo.length; while (a < b) { const m = (a + b) >> 1; if (c.combo[m] <= s) a = m + 1; else b = m; }
+    const t = a ? s - c.combo[a - 1] : 9; if (t < .4) { const u = t / .4, y = my - 62 * ps - 26 * ps * (1 - (1 - u) ** 2); g.globalAlpha = Math.min(1, (1 - u) / .4); g.font = `800 ${44 * ps}px ${FONT}`; g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round"; g.lineWidth = 9 * ps; g.strokeStyle = "#14161b"; g.strokeText("良", jx, y); g.fillStyle = "#ffe95c"; g.fillText("良", jx, y); g.globalAlpha = 1; }
+  }
   // 太鼓。叩いた所が光る(大は左右とも)。右手から交互
   box(0, py - 3, px0, 3, "#000"); box(0, py, px0, ph + pf, "#1c1e24"); box(px0, py, 4, ph + pf, "#000");
   const cx = pl + 60, cy = py + (ph + pf) / 2, q = Math.min(54, (ph + pf) / 2 - 6), lit = {}, H = c.hits;

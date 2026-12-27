@@ -70,3 +70,4 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.2;stroke
 #card.menu{width:min(600px,88%);max-height:96%;padding:12px 16px;gap:0}#card.menu h2{padding-bottom:6px}
 #card.menu section{display:grid;grid-template-columns:76px 1fr;align-items:center;border-top:1px solid var(--line);padding:6px 0}#card.menu section:last-child{padding-bottom:0}
 #card.menu h3{font-size:13px;font-weight:700;color:var(--dim)}#card.menu section>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(88px,1fr));gap:8px}#card.menu .b{min-height:min(44px,11.8vh);padding:0 4px;white-space:nowrap}
+.past{align-items:start}.past>span{line-height:44px}.past>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:8px;min-width:0}#card .past .b{min-height:44px;align-content:center;min-width:0;color:var(--fg)}#card.join{width:min(600px,88%)}#card .past small{font-size:11px;color:var(--dim);line-height:1.2}

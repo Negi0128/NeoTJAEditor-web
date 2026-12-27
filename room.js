@@ -28,14 +28,15 @@ export class Room {
   lock(keys) { const now = Date.now(), list = []; for (const q of keys) { const k = q.join("\n"); if (now - (this.told.get(k) || 0) > 500) { this.told.set(k, now); list.push(q); } } if (list.length) this.send({ t: "lock", who: this.me, keys: list }); }
   holder(keys) { const now = Date.now(); for (const q of keys) { const l = this.locks.get(q.join("\n")); if (l && l.who !== this.me && l.until > now) return l.who; } return ""; }
   color(n) { const i = this.colors[n]; return COLORS[(Number.isInteger(i) && i >= 0 ? i : 0) % COLORS.length]; }
-  async join({ url, name }, me) {
+  // past: 前に入ったルーム。入口の名前が消えていたら、もう開いていない(同じ名前は二度と使われない)
+  async join({ url, name }, me, past) {
     this.me = this.want = me; this.url = url; this.state = "join"; this.on.change(); const live = () => this.state === "join";
     for (let turn = 0, no = 0, t0 = Date.now(); name && live();) {
-      try { if (await found(name, turn++)) break; no = 0; } catch (_) { if (++no >= 8) break; }   // 調べられない回線なら、そのまま行ってみる
-      if (!live()) return; this.waited = Math.round((Date.now() - t0) / 1000); if (this.waited > 1800) return this.close("fail"); this.on.change(); await wait(3000);
+      try { if (await found(name, turn++)) break; no = 0; if (past && turn > 1) return live() && this.close("gone"); } catch (_) { if (++no >= 8) break; }   // 調べられない回線なら、そのまま行ってみる
+      if (!live()) return; this.waited = Math.round((Date.now() - t0) / 1000); if (this.waited > 1800) return this.close("fail"); this.on.change(); await wait(past ? 300 : 3000);
     }
     this.waited = 0;
-    for (let left = name ? 36 : 6; live(); await wait(5000)) { if (await this.dial(url) || !live()) return; if (--left <= 0) return this.close("fail"); }
+    for (let left = past ? 2 : name ? 36 : 6; live(); await wait(past ? 1500 : 5000)) { if (await this.dial(url) || !live()) return; if (--left <= 0) return this.close("fail"); }
   }
   dial(url) {
     return new Promise(ok => {

@@ -227,3 +227,10 @@ export async function people(url = "ws://127.0.0.1:7499") {
   btn("undo"); await wait(100); o.undo = [neo.room.ot.text !== t, await same()]; btn("redo"); await wait(100); await say("!away", 0); await till(() => neo.room.off, 3000); await till(() => !neo.room.off); o.away = [neo.room.ot.text === t, await same()]; btn("undo"); await wait(100); o.undo2 = await same();
   await say("!kick", 0); await till(() => $("card").innerText.includes("外され")); o.kick = $("card").innerText.split("\n")[0]; $("yes").click(); await wait(300); o.home = neo.room; return o;
 }
+// 過去のルームから入る。閉じたルームは消える
+export async function past(url = "ws://127.0.0.1:7499") {
+  const o = {}, till = async (f, t = 9000) => { for (const e = Date.now() + t; Date.now() < e;) { if (f()) return true; await wait(50); } return false; }, list = () => JSON.parse(localStorage.getItem("neotja-web-rooms") || "[]"), open = () => { $("menu").click(); $("fRoom").click(); }, seen = () => [...document.querySelectorAll("[data-r]")].map(b => b.innerText.replace("\n", "/"));
+  localStorage.removeItem("neotja-web-rooms"); open(); o.none = seen(); $("rN").value = "はな"; $("rC").value = "neotja1:" + url; $("yes").click(); await till(() => neo.room && neo.room.people.length > 1 && neo.room.info.title); await wait(100); o.saved = list(); neo.room.close("out"); await wait(200);
+  open(); o.shown = seen(); document.querySelector("[data-r]").click(); o.back = await till(() => neo.room && neo.room.people.length > 1); neo.room.close("out"); await wait(200); o.one = list().length;
+  localStorage.setItem("neotja-web-rooms", JSON.stringify([{ url: "wss://no-such-room-for-test-0128.trycloudflare.com/abc", title: "<b>終わった曲</b>", host: "PC" }, ...list()])); open(); o.two = seen(); const t0 = Date.now(); document.querySelector("[data-r]").click(); await till(() => !neo.room, 15000); o.gone = [$("toast").textContent, Date.now() - t0, list().length, $("sheet").hidden]; return o;
+}

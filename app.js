@@ -715,10 +715,10 @@ $("menu").onclick = () => {
   const text = T.build(doc), list = T.courses(text);
   const row = (name, html) => `<section><h3>${name}</h3><div>${html}</div></section>`, b = (id, name) => `<button class="b" id="${id}">${name}</button>`;
   sheet(`<h2>${esc(c.title || "無題")}</h2>`
-    + (room ? "" : row("ファイル", `<label class="b">開く<input type="file" id="fOpen" multiple></label>` + b("fNew", "新しい譜面")))
+    + (room ? "" : row("ファイル", `<label class="b">開く<input type="file" id="fOpen" multiple></label>` + b("fNew", "新しい譜面を作成")))
     + row("書き出し", b("fZip", "zip") + b("fTwo", "tja と ogg"))
     + (list.length > 1 ? row("コース", list.map((x, i) => `<button class="b${i === course ? " on" : ""}" data-k="${i}">${esc(x.name)} ★${esc(x.level)}</button>`).join("")) : "")
-    + (room ? "" : row("譜面", b("fInfo", "曲の情報") + b("fBpm", "BPM") + b("fMeter", "拍子") + b("fOff", "OFFSET")) + row("合作", b("fRoom", "ルームに入室"))));
+    + (room ? "" : row("ヘッダ", b("fInfo", "曲の情報") + b("fBpm", "BPM") + b("fMeter", "拍子") + b("fOff", "OFFSET")) + row("合作", b("fRoom", "ルームに入室"))));
   $("card").classList.add("menu");
   const h = T.heads(doc), shut = f => () => { $("sheet").hidden = true; f(); };
   $("fZip").onclick = () => output(true); $("fTwo").onclick = () => output(false);
@@ -854,19 +854,25 @@ async function restore() {
 /* ---- 合作 ---- */
 // room: 入っている部屋。その間 doc は部屋の譜面で、自分の譜面は mine に取っておき、端末の控えも書き換えない
 let room = null, mine = null;
-const ENDS = { kicked: "ホストによってルームから外されました", full: "ルームは満員です", old: "この招待コードは終わったルームのものです", fail: "ルームに接続できませんでした", lost: "ホストとの接続が切れました" };
+const ENDS = { kicked: "ホストによってルームから外されました", full: "ルームは満員です", old: "この招待コードは終わったルームのものです", fail: "ルームに接続できませんでした", lost: "ホストとの接続が切れました", gone: "このルームはもう開いていません" };
 const saved2 = (k, v) => { try { if (v !== undefined) localStorage.setItem(k, v); return localStorage.getItem(k) || ""; } catch (_) { return ""; } };
+// 前に入ったルーム(新しい順に4つ)。もう入れないと分かったものは消す
+const pasts = () => { try { const q = JSON.parse(saved2("neotja-web-rooms")); return Array.isArray(q) ? q.filter(x => x && typeof x.url === "string") : []; } catch (_) { return []; } };
+const setPasts = q => saved2("neotja-web-rooms", JSON.stringify(q.slice(0, 4)));
+function remember() { if (!room.url || !room.people.length || room.off) return; const e = { url: room.url, title: room.info.title || "", host: room.people[0] }, q = pasts(); if (q[0] && JSON.stringify(q[0]) === JSON.stringify(e)) return; setPasts([e, ...q.filter(x => x.url !== e.url)]); }
 function enter() {
-  sheet(`<h2>ルームに入室</h2><label class="f"><span>名前</span><input id="rN" value="${esc(saved2("neotja-web-name"))}" autocomplete="off"></label><div class="f code"><span>招待コード</span><input id="rC" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"><button id="rP">貼り付け</button></div>
+  const old = pasts();
+  sheet(`<h2>ルームに入室</h2><label class="f"><span>名前</span><input id="rN" value="${esc(saved2("neotja-web-name"))}" autocomplete="off"></label><div class="f code"><span>招待コード</span><input id="rC" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"><button id="rP">貼り付け</button></div>${old.length ? `<div class="f past"><span>過去のルーム</span><div>${old.map((x, i) => `<button class="b" data-r="${i}"><span>${esc(x.title || "無題")}</span><small>${esc(x.host || "")}</small></button>`).join("")}</div></div>` : ""}
     <div class="two"><button class="b" id="no">やめる</button><button class="b pri" id="yes">入室</button></div>`);
-  $("no").onclick = () => { $("sheet").hidden = true; };
+  $("card").classList.add("join"); $("no").onclick = () => { $("sheet").hidden = true; };
   $("rP").onclick = async () => { try { $("rC").value = (await navigator.clipboard.readText()).trim(); } catch (_) { toast("貼り付けできませんでした。欄を長押しして貼ってください"); } };
-  $("yes").onclick = () => {
-    const name = R.clip($("rN").value), a = R.address($("rC").value, location.protocol === "https:"); if (!name) return toast("名前を入れてください"); if (a.bad) return toast(a.bad);
+  $("card").querySelectorAll("[data-r]").forEach(b => { b.onclick = () => go(old[+b.dataset.r].url, true); }); $("yes").onclick = () => go($("rC").value);
+  const go = (code, past) => {
+    const name = R.clip($("rN").value), a = R.address(code, location.protocol === "https:"); if (!name) return toast("名前を入れてください"); if (a.bad) return toast(a.bad);
     saved2("neotja-web-name", name); const id = saved2("neotja-web-id") || saved2("neotja-web-id", [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, "0")).join(""));
     closeAsk(); if (playing) stop(); flush(); $("tLog").textContent = "";
     const r = room = new R.Room({ change: () => room === r && people(), text: (ops, first) => room === r && roomText(ops, first), lock: () => { wake(); setTimeout(wake, 3050); }, song: (b, n) => room === r && roomSong(b, n), load: p => toast(`音源を受け取っています ${Math.floor(p * 100)}%`), chat: heard, wipe: () => { $("tLog").textContent = ""; }, end: w => room === r && ended(w), say: toast }, id);
-    r.join(a, name);
+    r.join(a, name, past);
   };
 }
 function lobby() {
@@ -876,7 +882,7 @@ function lobby() {
 }
 const rows = () => room.people.map((n, i) => `<div class="p"><i style="background:${room.color(n)}"></i>${esc(n)}${i ? "" : "👑"}</div>`).join("");
 function people() {
-  if (room.state === "join" || room.state === "lobby") lobby();
+  if (room.state !== "join") remember(); if (room.state === "join" || room.state === "lobby") lobby();
   const on = room.state === "on"; if (room.off && !$("who").classList.contains("off")) toast("接続が切れました。入り直しています…"); $("who").classList.toggle("off", room.off); awake(); $("who").hidden = !on; $("app").classList.toggle("room", on); $("tList").innerHTML = rows();
   const p = room.people; $("who").innerHTML = p.slice(0, 3).map(n => `<i style="background:${room.color(n)}">${esc([...n][0] || "")}</i>`).join("") + (p.length > 3 ? `<b>+${p.length - 3}</b>` : "");
 }
@@ -985,7 +991,7 @@ async function roomSong(bytes, name) {
   wake(); if (at) play(at);
 }
 function ended(why) {
-  const had = !!mine; $("talk").hidden = true; $("who").hidden = true; $("app").classList.remove("room"); if (playing) stop();
+  const had = !!mine; if ((why === "gone" || why === "old") && room) setPasts(pasts().filter(x => x.url !== room.url)); $("talk").hidden = true; $("who").hidden = true; $("app").classList.remove("room"); if (playing) stop();
   if (!had) { room = null; awake(); $("sheet").hidden = true; return ENDS[why] && toast(ENDS[why]); }
   // 部屋の譜面は端末に残らないので、しまう前に書き出せるようにする
   sheet(`<h2>${ENDS[why] || "退室しました"}</h2><button class="b" id="eZip">合作の譜面を zip で書き出す</button><button class="b pri" id="yes">自分の譜面に戻る</button>`); $("card").dataset.hold = "1";

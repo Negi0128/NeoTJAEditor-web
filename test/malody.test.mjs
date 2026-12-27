@@ -19,4 +19,7 @@ const own = { meta: { mode: 5, version: "おに Lv.27", song: { title: "t", titl
   note: [{ beat: [1, 1, 3], style: 0 }, { beat: [2, 0, 1], style: 2 }, { beat: [5, 5, 7], style: 3 }, { beat: [8, 0, 1], endbeat: [9, 3, 4], style: 4 }, { beat: [10, 0, 1], endbeat: [11, 0, 1], style: 6, hits: 9 }, { beat: [12, 1, 5], style: 1 }, { beat: [0, 0, 1], type: 1, sound: "123.ogg", offset: 50 }] };
 console.log(check("作った譜面", JSON.stringify(own)));
 own.note.push({ beat: [9, 3, 4], style: 0 }); const tj = M.convert(M.peek(JSON.stringify(own)), "x.ogg"), c = T.compile(T.parse(tj, 0)); if (c.notes.length !== 7) { bad++; console.log("連打の終わりと同時の音符", c.notes.length); }
+// 小節の途中で GOGO のあとに BPM が変わる。命令は時刻の順に並ぶ
+own.time = [{ beat: [0, 0, 1], bpm: 120 }, { beat: [6, 1, 2], bpm: 180.5 }]; own.effect = [{ beat: [5, 0, 1], ggt: 1 }]; own.note = [{ beat: [4, 0, 1], style: 0 }];
+if (!M.convert(M.peek(JSON.stringify(own)), "x").includes("#START\n10\n#GOGOSTART\n000\n#BPMCHANGE 180.5\n000,\n")) { bad++; console.log("命令の順番", M.convert(M.peek(JSON.stringify(own)), "x")); }
 console.log("失敗", bad); process.exit(bad ? 1 : 0);

@@ -37,7 +37,7 @@ export function convert({ j, title, artist, version, main }, wave) {
   const first = {}, cmds = [], say = (b, k, v) => { if (cmp(b, bar) <= 0) first[k] = v; else cmds.push({ b, k, v }); };
   for (const x of bpms) say(x.b, "BPMCHANGE", num(x.bpm)); const head = first.BPMCHANGE || num(bpms[0].bpm); delete first.BPMCHANGE;
   for (const x of fx) { const hs = x.hs ?? x.scroll; if (Number.isFinite(hs)) say(x.b, "SCROLL", num(hs)); if (x.ggt != null) say(x.b, "GOGO", x.ggt ? "START" : "END"); if (x.showbar != null) say(x.b, "BARLINE", x.showbar ? "ON" : "OFF"); }
-  if (first.SCROLL === "1") delete first.SCROLL; if (first.GOGO === "END") delete first.GOGO; if (first.BARLINE === "ON") delete first.BARLINE; const all = [...Object.entries(first).map(([k, v]) => ({ b: bar, k, v })), ...cmds], off = cmds.filter(x => x.k === "GOGO" && x.v === "END").pop();
+  if (first.SCROLL === "1") delete first.SCROLL; if (first.GOGO === "END") delete first.GOGO; if (first.BARLINE === "ON") delete first.BARLINE; cmds.sort((a, b) => cmp(a.b, b.b)); const all = [...Object.entries(first).map(([k, v]) => ({ b: bar, k, v })), ...cmds], off = cmds.filter(x => x.k === "GOGO" && x.v === "END").pop();
   let last = put.length ? put[put.length - 1].b : bar; if (off && cmp(off.b, last) > 0) last = off.b;
   const out = [], begin = bar; let was = "4/4", pi = 0, ci = 0;
   for (let i = 0; cmp(bar, last) <= 0; i++) {

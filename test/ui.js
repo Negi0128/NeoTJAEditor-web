@@ -243,3 +243,11 @@ export async function mcz() {
   o.two = await go(F(await O.zip([e("1.mc", mc("Hard Lv.13")), e("2.mc", mc("Taiko Oni")), e("1491412240.wav", wav(4000))]).arrayBuffer(), "b.mcz")); $("card").querySelectorAll("[data-z]")[0].click(); await wait(300); o.picked = now();
   o.bare = await go(F(mc("Oni"), "x.mc"), F(wav(3000), "1491412240.wav")); await go(F(await O.zip([e("1.mc", mc("4K", 0))]).arrayBuffer(), "c.mcz")); o.key = $("toast").textContent; await go(F("{", "d.mc")); o.junk = $("toast").textContent; return o;
 }
+// オートを切ると、良・コンボ・打音・太鼓の光が消え、音符は判定枠を素通りする
+export async function off() {
+  const o = {}, A = await import("/audio.js"), real = CanvasRenderingContext2D.prototype.fillText; let words = [];
+  neo.open("TITLE:t\nBPM:120\nCOURSE:Oni\nBALLOON:3\n#START\n1111,\n1111,\n7008,\n5008,\n1111,\n#END\n"); tab("play"); if (!neo.s.auto) btn("auto"); await wait(100);
+  const at = s => { words = []; const p = neo.s.playing; if (p) { p.pos = s; p.i = 1e9; } CanvasRenderingContext2D.prototype.fillText = function (t, x, y, ...r) { words.push([String(t), Math.round(x), Math.round(y)]); return real.call(this, t, x, y, ...r); }; try { neo.draw(); } finally { CanvasRenderingContext2D.prototype.fillText = real; } const L = neo.s.L, jx = L.px0 + 4 + 81 * L.ps; return [words.some(w => w[0] === "良"), (words.find(w => w[1] === Math.round(L.pl + 60)) || [""])[0], words.filter(w => /^(ド|ドン|カ|カッ)$/.test(w[0]) && w[1] < jx - 5).length]; };
+  btn("play"); await wait(80); o.on = at(1.05); btn("auto"); o.cut = at(1.06); o.through = at(2.1); o.balloon = at(4.03); o.roll = at(6.5); btn("auto"); o.again = at(8.05); o.more = at(8.55); btn("play"); o.stopOn = at(0).slice(0, 2);
+  btn("auto"); o.stopOff = at(0).slice(0, 2); btn("play"); await wait(80); o.startOff = at(1.55); btn("play"); btn("auto"); return o;
+}

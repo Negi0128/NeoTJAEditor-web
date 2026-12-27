@@ -223,7 +223,7 @@ function play(s = secW(aim ?? view)) {
 }
 function stop() {
   if (!playing) return;
-  A.stop(); playing = null; aim = wOf(snapW(view, Math.floor));
+  A.stop(); playing = null; calm(); aim = wOf(snapW(view, Math.floor));
   $("playIcon").setAttribute("d", "M8 5v14l11-7z"); wake();
 }
 // 音は絵と別に並べる(絵が止まっても打音が抜けないように)
@@ -235,8 +235,11 @@ function pump() {
   p.until = until; while (p.i < p.q.length && p.q[p.i][0] < until) { const [s, k] = p.q[p.i++]; if (auto) A.hit(k, p.run.when(s - c.offset)); }
 }
 setInterval(() => { A.pulse(); pump(); }, 100);
+// オートを切っていた時間帯(譜面の秒)。その間の音符は叩かれず、判定枠を素通りする
+let offs = []; const missed = t => offs.some(q => t >= q[0] && t < q[1]), calm = () => { offs = auto ? [] : [[-Infinity, Infinity]]; };
 function setAuto(v) {
-  auto = v; $("auto").classList.toggle("on", v); store("auto", v ? "1" : "0");
+  if (playing && v !== auto) { if (v) offs[offs.length - 1][1] = playing.pos; else offs.push([playing.pos, Infinity]); }
+  auto = v; if (!playing) { calm(); wake(); } $("auto").classList.toggle("on", v); store("auto", v ? "1" : "0");
   if (!playing) return;
   if (!v) A.hush(); else { playing.i = from(playing.q, playing.run.now() + c.offset + .02); pump(); }
 }
@@ -373,27 +376,28 @@ function drawPlay() {
   let air = null; const size = n => big(n.type, 1) > 1 ? 53 * ps / 1.4 : r;
   for (let i = c.notes.length - 1; i >= 0; i--) {
     const n = c.notes[i];
-    if (!n.end) { if (past(n.sec)) continue; const x = at(n); if (x < x0 - 60 || x > W + 60) continue; dot(g, x, my, size(n), n.type); cap(c.caps[i], x); continue; }
+    const hit = past(n.sec) && !missed(n.sec);
+    if (!n.end) { if (hit) continue; const x = at(n); if (x < x0 - 60 || x > W + 60) continue; dot(g, x, my, size(n), n.type); cap(c.caps[i], x); continue; }
     if (n.type === "b") {                    // 風船は判定枠に着いたら、ふくらむ絵に替わる(下で描く)
-      if (past(n.sec)) { if (s < n.end.sec + N.BURST) air = n; continue; }
+      if (hit) { if (auto && s < n.end.sec + N.BURST) air = n; continue; }
       const x = at(n); if (x < x0 - 4 * r || x > W + 60) continue;
       N.limp(g, x, my, r); dot(g, x, my, r, "b"); cap(c.caps[i], x); continue;
     }
     const x = at(n), e = n.end.bpm ? at(n.end) : at(n, n.end.sec); if (Math.max(x, e) < x0 - 60 || Math.min(x, e) > W + 60) continue;
-    long(g, x, e, my, size(n), n.type, 0, past(n.sec) && N.heat(n, s)); cap(c.caps[i], x);
+    long(g, x, e, my, size(n), n.type, 0, auto && hit && N.heat(n, s)); cap(c.caps[i], x);
   }
   g.restore(); if (air) N.balloon(g, jx, my, ps, air, s);
   // 叩いた瞬間に「良」が判定枠の上へ出て、上へ流れて消える
   if (playing) {
     let a = 0, b = c.combo.length; while (a < b) { const m = (a + b) >> 1; if (c.combo[m] <= s) a = m + 1; else b = m; }
-    const t = a ? s - c.combo[a - 1] : 9; if (t < .4) { const u = t / .4, y = my - 62 * ps - 26 * ps * (1 - (1 - u) ** 2); g.globalAlpha = Math.min(1, (1 - u) / .4); g.font = `800 ${44 * ps}px ${FONT}`; g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round"; g.lineWidth = 9 * ps; g.strokeStyle = "#14161b"; g.strokeText("良", jx, y); g.fillStyle = "#ffe95c"; g.fillText("良", jx, y); g.globalAlpha = 1; }
+    const t = auto && a && !missed(c.combo[a - 1]) ? s - c.combo[a - 1] : 9; if (t < .4) { const u = t / .4, y = my - 62 * ps - 26 * ps * (1 - (1 - u) ** 2); g.globalAlpha = Math.min(1, (1 - u) / .4); g.font = `800 ${44 * ps}px ${FONT}`; g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round"; g.lineWidth = 9 * ps; g.strokeStyle = "#14161b"; g.strokeText("良", jx, y); g.fillStyle = "#ffe95c"; g.fillText("良", jx, y); g.globalAlpha = 1; }
   }
-  { const q = N.now(c.notes, s), room = py - topH - 4; if (q) { g.globalAlpha = q.a; if (q.balloon) N.bubble(g, jx + 24 * ps, py + 2 * ps, Math.min(room, 100 * ps), q.count, FONT); else N.fan(g, jx, py + 4 * ps, Math.min(room, 128 * ps), q.count, FONT); g.globalAlpha = 1; } }
+  { const q = auto && N.now(offs.length ? c.notes.filter(n => !missed(n.sec)) : c.notes, s), room = py - topH - 4; if (q) { g.globalAlpha = q.a; if (q.balloon) N.bubble(g, jx + 24 * ps, py + 2 * ps, Math.min(room, 100 * ps), q.count, FONT); else N.fan(g, jx, py + 4 * ps, Math.min(room, 128 * ps), q.count, FONT); g.globalAlpha = 1; } }
   // 太鼓。叩いた所が光る(大は左右とも)。右手から交互
   box(0, py - 3, px0, 3, "#000"); box(0, py, px0, ph + pf, "#1c1e24"); box(px0, py, 4, ph + pf, "#000");
   const cx = pl + 60, cy = py + (ph + pf) / 2, q = Math.min(54, (ph + pf) / 2 - 6), lit = {}, H = c.hits;
   if (playing) { let lo = 0, hi = H.length; while (lo < hi) { const m = (lo + hi) >> 1; if (H[m][0] <= s) lo = m + 1; else hi = m; }
-    for (let i = lo - 1; i >= 0 && s - H[i][0] < .12; i--) { const [t, k] = H[i], f = k.toLowerCase(), a = 1 - (s - t) / .12; for (const side of k === f ? [i % 2] : [0, 1]) lit[f + side] = Math.max(lit[f + side] || 0, a); } }
+    for (let i = lo - 1; i >= 0 && s - H[i][0] < .12; i--) { const [t, k] = H[i]; if (missed(t)) continue; const f = k.toLowerCase(), a = 1 - (s - t) / .12; for (const side of k === f ? [i % 2] : [0, 1]) lit[f + side] = Math.max(lit[f + side] || 0, a); } }
   const half = (R, side, col, a = 1) => { g.globalAlpha = a; g.beginPath(); g.arc(cx, cy, R, side ? Math.PI / 2 : -Math.PI / 2, side ? Math.PI * 1.5 : Math.PI / 2); g.fillStyle = col; g.fill(); g.globalAlpha = 1; };
   for (const e of [0, 1]) { half(q, e, "#4a4e58"); if (lit["k" + e]) half(q, e, C.k, lit["k" + e]); half(q * .76, e, "#1c1e24"); half(q * .71, e, "#d9d4c8"); if (lit["d" + e]) half(q * .71, e, C.d, lit["d" + e]); }
   box(cx - 1.5, cy - q, 3, 2 * q, "#1c1e24");
@@ -405,6 +409,7 @@ function drawPlay() {
   const ly = lyrics(); let now = null; for (const x of ly) if (x.sec <= s + 1e-6) now = x;
   if (now) line(now.value, W / 2, (py + ph + pf + 3 + L.keyY) / 2, 26, "#fff", "center", room);
   let lo = 0, hi = c.combo.length; while (lo < hi) { const m = (lo + hi) >> 1; if (past(c.combo[m])) lo = m + 1; else hi = m; }
+  if (!auto) lo = 0; else if (offs.length) { const t = offs[offs.length - 1][1]; let k = 0; while (k < lo && c.combo[k] < t) k++; lo -= k; }   // 切ったらコンボも切れる
   if (lo) { g.font = `800 ${q * (lo > 999 ? .5 : .63)}px ${FONT}`; g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round"; g.lineWidth = q * .14; g.strokeStyle = "#14161b"; g.strokeText(lo, cx, cy + 1); g.fillStyle = "#fff"; g.fillText(lo, cx, cy + 1); }
   drawEnd();
 }

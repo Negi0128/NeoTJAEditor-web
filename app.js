@@ -375,8 +375,8 @@ function drawPlay() {
     if (!n.end) { if (past(n.sec)) continue; const x = at(n); if (x < x0 - 60 || x > W + 60) continue; dot(g, x, my, size(n), n.type); cap(c.caps[i], x); continue; }
     if (n.type === "b") {                    // 風船は判定枠に着いたら、ふくらむ絵に替わる(下で描く)
       if (past(n.sec)) { if (s < n.end.sec + N.BURST) air = n; continue; }
-      const x = at(n); if (x < x0 - 60 || x > W + 60) continue;
-      long(g, x, x + 1.7 * r, my, r, "b", n.count); cap(c.caps[i], x); continue;
+      const x = at(n); if (x < x0 - 4 * r || x > W + 60) continue;
+      N.limp(g, x, my, r); dot(g, x, my, r, "b"); cap(c.caps[i], x); continue;
     }
     const x = at(n), e = n.end.bpm ? at(n.end) : at(n, n.end.sec); if (Math.max(x, e) < x0 - 60 || Math.min(x, e) > W + 60) continue;
     long(g, x, e, my, size(n), n.type, 0, past(n.sec) && N.heat(n, s)); cap(c.caps[i], x);

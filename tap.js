@@ -37,3 +37,9 @@ export function balloon(g, x, y, k, n, s) {
   for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3 + .3, b = .36 - .08 * (i % 2); g.beginPath(); g.arc(c, y, R, a - b, a + b); g.quadraticCurveTo(c + Math.cos(a + b * .3) * R * .9, y + Math.sin(a + b * .3) * R * .9, c + Math.cos(a) * R * .7, y + Math.sin(a) * R * .7); g.quadraticCurveTo(c + Math.cos(a - b * .3) * R * .9, y + Math.sin(a - b * .3) * R * .9, c + Math.cos(a - b) * R, y + Math.sin(a - b) * R); g.closePath(); g.stroke(); g.fill(); }
   g.restore();
 }
+// 流れてくる風船音符の、丸の右に付くしぼんだ風船。丸そのものは音符と同じ描き方で上に重ねる
+export function limp(g, x, y, r) {
+  const c = x + 2.95 * r, R = .8 * r, a = Math.PI * .62; g.lineJoin = "round"; g.lineWidth = Math.max(1.5, r * .08); g.strokeStyle = INK;
+  g.beginPath(); g.moveTo(x + 1.2 * r, y - .32 * r); g.bezierCurveTo(x + 1.9 * r, y - .32 * r, x + 2.05 * r, y - .55 * r, c + Math.cos(a) * R, y - Math.sin(a) * R); g.arc(c, y, R, -a, a); g.bezierCurveTo(x + 2.05 * r, y + .55 * r, x + 1.9 * r, y + .32 * r, x + 1.2 * r, y + .32 * r); g.closePath(); g.fillStyle = "#ff6a1f"; g.fill(); g.stroke();
+  g.beginPath(); g.rect(x + .85 * r, y - .4 * r, .47 * r, .8 * r); g.fillStyle = "#ff9a3c"; g.fill(); g.stroke();
+}

@@ -102,7 +102,7 @@ function editCmd(x) {
 }
 function pickPen(name) {
   if (playing) stop();
-  if (pen === name && name in val) askValue(name, val[name], v => { val[name] = v; buttons(); });
+  if (pen === name && name in val) askValue(name, val[name], v => { val[name] = v; buttons(); putPen(aim ?? view); }, true);   // OK で、赤い線の所にも入れる
   pen = name; buttons();
 }
 function tapCmd(x, y) {
@@ -120,7 +120,10 @@ function tapCmd(x, y) {
     return d2 !== doc && commit(d2);
   }
   if (chip) return editCmd(chip.cmd);
-  if (w < -.5 / grid) return;
+  if (w >= -.5 / grid) putPen(w);
+}
+// 選んでいる命令を w に入れる
+function putPen(w) {
   if (pen === "MEASURE") {                 // 拍子は小節の頭だけ。線の少し手前なら次の小節
     let bi = T.barAtW(c, Math.max(0, w)); if ((c.bars[bi].w + c.bars[bi].len - w) * ppw() < 20) bi++;
     grow(bi + 1); return setMeter(bi, val.MEASURE);
@@ -657,7 +660,7 @@ const real = (s, ok = () => true) => { const t = String(s).trim(); return /^[-+]
 const KIND = {
   SCROLL: { step: .1, fix: s => real(s, x => x >= 0) }, BPMCHANGE: { step: 1, fix: s => real(s, x => x > 0) },
   MEASURE: { meter: true, fix: s => T.meter(s) && s.replace(/\s/g, "") }, LYRIC: { text: true, always: true, fix: s => s.replace(/[\r\n]/g, " ").split("//")[0].trim() } };
-const askValue = (name, v, f) => ask(v, f, KIND[name]);
+const askValue = (name, v, f, always) => ask(v, f, always ? { ...KIND[name], always } : KIND[name]);
 // ☰ から曲ぜんたいの BPM・拍子・OFFSET。直すたびに譜面へ映し、やめたら戻す
 function adjust(label, v, o, make) {
   const base = doc, set = x => { const d = make(base, x); if (!d || d === doc) return; const s = playing && playing.pos; if (playing) { A.stop(); playing = null; } use(d); if (s) play(s); };

@@ -359,12 +359,13 @@ function drawPlay() {
   box(0, py - 3, W, 3, "#000"); box(0, py + ph + pf, W, 3, "#000");
   let go = null; for (const q of c.gogos) if (s >= q.s0 - 1e-6 && s < q.s1 + F.OUT) go = q;
   if (go) {                                  // レーンが染まり、判定枠が燃える。音符はその手前
-    const out = Math.max(0, s - go.s1 + 1e-6); g.globalAlpha = 1 - out / F.OUT; box(x0, py, W - x0, ph, "#6b2f2b"); g.globalAlpha = 1;
+    const out = Math.max(0, s - go.s1 + 1e-6); g.globalAlpha = 1 - out / F.OUT; F.lane(g, x0, py, W - x0, ph); g.globalAlpha = 1;
     F.fire(g, jx, my, 53 * ps, playing ? s - go.s0 : Math.max(.5, s - go.s0), out);
   }
   g.save(); g.beginPath(); g.rect(x0, py, W - x0, ph + pf); g.clip();
-  for (const [q, w, col] of [[53 * ps - 1.5, 2.4, "#656263"], [34 * ps, 2.6, "#888586"]]) { g.beginPath(); g.arc(jx, my, q, 0, 7); g.lineWidth = w; g.strokeStyle = col; g.stroke(); }
-  g.beginPath(); g.arc(jx, my, 26 * ps, 0, 7); g.fillStyle = "#555252"; g.fill();
+  const calm = !go || s >= go.s1;            // ゴーゴーの間は、枠の輪の代わりにオレンジの丸
+  if (calm) for (const [q, w, col] of [[53 * ps - 1.5, 2.4, "#656263"], [34 * ps, 2.6, "#888586"]]) { g.beginPath(); g.arc(jx, my, q, 0, 7); g.lineWidth = w; g.strokeStyle = col; g.stroke(); }
+  if (calm) { g.beginPath(); g.arc(jx, my, 26 * ps, 0, 7); g.fillStyle = "#555252"; g.fill(); }
   for (let i = 0; i < c.written; i++) { const b = c.bars[i]; if (!b.show) continue; const x = at(b); if (x > x0 - 2 && x < W + 2) box(x - 1, py, 2, ph, "#ccc"); }
   const cap = (t, x) => { g.font = `800 ${Math.max(9, 17.5 * ps)}px ${FONT}`; g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round"; g.lineWidth = 3; g.strokeStyle = "#000"; g.strokeText(t, x, fy); g.fillStyle = "#fff"; g.fillText(t, x, fy); };
   const size = n => big(n.type, 1) > 1 ? 53 * ps / 1.4 : r;

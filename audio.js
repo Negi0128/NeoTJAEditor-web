@@ -33,7 +33,20 @@ export function wake() {
   if (ac.state !== "running") ac.resume();
   return ac;
 }
-export const live = () => !!ac && ac.state === "running";
+// iPhone では、別のアプリから戻った後に「running」のまま時計が止まっていることがある。進んでいるかを見張る
+let seen = null, ran = false, lastP = 0;
+export function pulse() {
+  const n = performance.now(), gap = n - lastP > 1000; lastP = n; if (!ac || ac.state !== "running") { seen = null; return; }
+  const t = ac.currentTime; if (seen && t !== seen.t) ran = true; if (!seen || gap || t !== seen.t) seen = { t, at: n };
+}
+export function live() { if (!ac || ac.state !== "running") return false; if (seen && ac.currentTime !== seen.t) seen = { t: ac.currentTime, at: performance.now() }; return !seen || performance.now() - seen.at < 300; }
+export const worked = () => ran;
+// 音の口を捨てて作り直す。押された手の中で呼ぶこと
+export function renew() {
+  stop(); const old = ac; ac = null; seen = null; ran = false; if (old) old.close().catch(() => { });
+  try { if (navigator.audioSession) navigator.audioSession.type = "auto"; } catch (_) { }
+  return wake();
+}
 let ahead = [];                        // これから鳴る打音
 export function hush() { for (const s of ahead) try { s.stop(); } catch (_) { } ahead = []; }
 export function hit(kind, when = 0) {
@@ -54,8 +67,8 @@ function peaks(buf) {
 }
 export async function load(bytes, name) {
   track.bytes = bytes; track.name = name; track.buf = track.peaks = null;
-  // 開き直した直後は、まだ触られていないので鳴らす口を作らずに読む
-  const buf = await (ac || new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 1, 48000)).decodeAudioData(bytes.slice(0));
+  // 鳴らす口は、まだ無いことも止まっていることもあるので使わない
+  const buf = await new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 1, ac ? ac.sampleRate : 48000).decodeAudioData(bytes.slice(0));
   if (track.bytes !== bytes) return false;   // 読んでいる間に別の曲になった
   track.buf = buf; track.peaks = peaks(buf); return true;
 }
@@ -73,10 +86,7 @@ export function start(at, rate) {
 }
 // 音の出口を捨てて作り直す(イヤホンの抜き差しや着信の後に黙ったとき)。押された手の中で呼ぶこと。鳴り出したら true
 export async function again() {
-  stop(); const old = ac; ac = null;
-  if (old) old.close().catch(() => { });
-  try { if (navigator.audioSession) navigator.audioSession.type = "auto"; } catch (_) { }
-  const now = wake(); hit("d");
+  const now = renew(); hit("d");
   for (let i = 0; i < 20; i++) { await new Promise(r => setTimeout(r, 100)); if (now.state === "running" && now.currentTime > .1) return true; }
   return false;
 }

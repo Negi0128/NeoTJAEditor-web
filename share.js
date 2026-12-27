@@ -85,4 +85,4 @@ export function needs(before, after) {
   return held(a.slice(i, a.length - j)) !== held(b.slice(i, b.length - j));
 }
 // 譜面の小節(並び順)→ 鍵に使う番号。分岐は3つとも同じ番号になる
-export function numbers(text, k) { const idx = index(text), { out } = spans(text, k); let at = 0, line = 0, course = ""; const no = out.map(([a]) => { while (at < a) if (text[at++] === "\n") line++; const q = idx[line]; if (q) course = q[0]; return q ? q[1] : 0; }); return { course, no }; }
+export function numbers(text, k) { const idx = index(text), { out } = spans(text, k); let at = 0, line = 0, course = ""; const no = out.map(([a]) => { while (at < a) if (text[at++] === "\n") line++; const q = idx[line]; if (q) course = q[0]; return q ? q[1] : 0; }); return { course, no, from: out.map(q => q[0]) }; }

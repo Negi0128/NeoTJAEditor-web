@@ -199,10 +199,18 @@ let soon = 0;
 function press() {
   const no = ++soon; if (playing) return stop();
   let s = secW(aim ?? view); if (s > endSec() - .8) { s = Math.min(0, c.offset); view = 0; }   // 終わりにいるときは頭から
-  // 別のアプリから戻った直後は音の時計が止まっている。動き出してから始める
-  A.wake(); if (A.live()) return play(s);
-  const t = Date.now(), f = () => { if (no !== soon || playing) return; if (A.live() || Date.now() - t > 1500) play(s); else setTimeout(f, 30); }; f();
+  A.wake(); if (A.live()) return play(s); begin(s, no);
 }
+// 音の時計が進み出すのを待って始める
+let pend = null;
+function begin(s, no) {
+  const t = pend = { s, no, at: Date.now() }, f = () => { if (pend !== t) return; if (no !== soon || playing) { pend = null; return; } if (A.live()) { pend = null; play(s); } else if (Date.now() - t.at > 2500) { pend = null; toast("音声を再接続してください"); } else setTimeout(f, 30); }; f();
+}
+// 作り直せるのは指を離した所(click)だけ。押した後も時計が止まっていたら、作り直して同じ所から
+$("play").addEventListener("click", () => {
+  const no = soon; if (pend) { if (A.worked()) { A.renew(); begin(pend.s, no); } return; }
+  if (playing) setTimeout(() => { if (no !== soon || !playing || A.live()) return; const s = playing.pos; stop(); A.renew(); begin(s, no); }, 350);
+});
 function play(s = secW(aim ?? view)) {
   A.wake();
   if (A.track.bytes && !A.track.buf) return toast("音源を読み込んでいます");
@@ -223,7 +231,7 @@ function pump() {
   const until = p.run.now() + c.offset + .45 * rate;
   p.until = until; while (p.i < p.q.length && p.q[p.i][0] < until) { const [s, k] = p.q[p.i++]; if (auto) A.hit(k, p.run.when(s - c.offset)); }
 }
-setInterval(pump, 100);
+setInterval(() => { A.pulse(); pump(); }, 100);
 function setAuto(v) {
   auto = v; $("auto").classList.toggle("on", v); store("auto", v ? "1" : "0");
   if (!playing) return;
@@ -292,7 +300,7 @@ function draw() {
   drawLocks(X, laneY, laneH);
   drawGrid(X, z, wl, wr, laneY, laneH, .45);
   drawNotes(X, wl, wr, my, nr, !playing);
-  drawBox(X);
+  drawHere(X, laneY, gogoY + gogoH - laneY); drawBox(X);
   if (ring) { const a = X(ring.w); g.beginPath(); g.arc(a, my, nr * (1.25 + .5 * ring.k), 0, 7); g.lineWidth = 3; g.strokeStyle = "#fff"; g.stroke(); }
   box(nx - 1, topH, 2, gogoY + gogoH - topH, C.now);
   drawEnd();
@@ -430,7 +438,7 @@ function drawCmd(X, z, wl, wr) {
   if (X(0) > lab - 60 && !T.cmdAt(c, 0, "MEASURE")) text("4/4", X(0) + 9, row.MEASURE.y + row.MEASURE.h / 2, 13, C.dim, "left", 700);
   box(0, laneY, lab, end - laneY, C.bg2); for (const q of rows) { box(0, q.y + q.h - 1, lab, 1, C.line); if (q.label) text(q.label, L.pl + 2, q.y + q.h / 2, 11, C.dim); }
   chips = chips.filter(q => q.x + q.w > lab);
-  drawBox(X); box(nx - 1, topH, 2, end - topH, C.now); drawEnd();
+  drawHere(X, laneY, end - laneY); drawBox(X); box(nx - 1, topH, 2, end - topH, C.now); drawEnd();
 }
 function drawWave(X, my, h, z) {
   const pk = A.track.peaks; if (!pk) return;
@@ -483,6 +491,7 @@ function tick(t) {
     if (v) { view = Math.max(0, view + Math.max(-60, Math.min(60, v)) * 14 * dt / ppw()); grow(at(view).bi + Math.ceil(L.W / ppw())); reach(drag); busy = true; }
   }
   if (late) { if (holding()) busy = true; else follow(); }
+  if (walk(dt)) busy = true;
   draw(); if (busy) wake();
 }
 
@@ -842,7 +851,7 @@ function enter() {
     const name = R.clip($("rN").value), a = R.address($("rC").value, location.protocol === "https:"); if (!name) return toast("名前を入れてください"); if (a.bad) return toast(a.bad);
     saved2("neotja-web-name", name); const id = saved2("neotja-web-id") || saved2("neotja-web-id", [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, "0")).join(""));
     closeAsk(); if (playing) stop(); flush(); $("tLog").textContent = "";
-    const r = room = new R.Room({ change: () => room === r && people(), text: (ops, first) => room === r && roomText(ops, first), lock: () => { wake(); setTimeout(wake, 3050); }, song: (b, n) => room === r && roomSong(b, n), load: p => toast(`音源を受け取っています ${Math.floor(p * 100)}%`), chat: heard, end: w => room === r && ended(w), say: toast }, id);
+    const r = room = new R.Room({ change: () => room === r && people(), text: (ops, first) => room === r && roomText(ops, first), lock: () => { wake(); setTimeout(wake, 3050); }, song: (b, n) => room === r && roomSong(b, n), load: p => toast(`音源を受け取っています ${Math.floor(p * 100)}%`), chat: heard, wipe: () => { $("tLog").textContent = ""; }, end: w => room === r && ended(w), say: toast }, id);
     r.join(a, name);
   };
 }
@@ -854,13 +863,13 @@ function lobby() {
 const rows = () => room.people.map((n, i) => `<div class="p"><i style="background:${room.color(n)}"></i>${esc(n)}${i ? "" : "👑"}</div>`).join("");
 function people() {
   if (room.state === "join" || room.state === "lobby") lobby();
-  const on = room.state === "on"; $("who").hidden = !on; $("app").classList.toggle("room", on); $("tList").innerHTML = rows();
+  const on = room.state === "on"; if (room.off && !$("who").classList.contains("off")) toast("接続が切れました。入り直しています…"); $("who").classList.toggle("off", room.off); awake(); $("who").hidden = !on; $("app").classList.toggle("room", on); $("tList").innerHTML = rows();
   const p = room.people; $("who").innerHTML = p.slice(0, 3).map(n => `<i style="background:${room.color(n)}">${esc([...n][0] || "")}</i>`).join("") + (p.length > 3 ? `<b>+${p.length - 3}</b>` : "");
 }
 function talk() { const t = $("talk"); t.hidden = !t.hidden; if (!t.hidden) { $("who").classList.remove("new"); $("tLog").scrollTop = 1e9; } else $("tText").blur(); }
 function heard(who, s) {
   const e = document.createElement("div"), b = document.createElement("b"); b.textContent = who; b.style.color = room.color(who); e.append(b, " " + s); $("tLog").append(e); while ($("tLog").children.length > 200) $("tLog").firstChild.remove(); $("tLog").scrollTop = 1e9;
-  if (who !== room.me && $("talk").hidden) { $("who").classList.add("new"); toast(`${who}: ${s}`); }
+  if (who !== room.me && !room.off && $("talk").hidden) { $("who").classList.add("new"); toast(`${who}: ${s}`); }
 }
 $("who").onclick = $("tX").onclick = talk;
 // 欄の外を押したら閉じる。押した所の譜面は変えない
@@ -882,10 +891,11 @@ function share(d) {
   if (put(op)) hist.record(op, put.before); follow();
 }
 function put(op) {
+  if (room.off) return toast("接続が切れています。入り直すまで書けません"), false;
   const o = room.ot, before = o.text, after = apply(before, op), [a, b] = S.touched(before, after, op), who = room.holder(a);
   if (who) return toast(`この小節は${who}が書いている最中です`), false;
   if (!room.allowed.has(room.me) && S.needs(before, after)) return toast("この操作には詳細編集の許可が必要です"), false;
-  Object.assign(put, { before, after }); const m = o.local(op); if (m) room.send({ t: "ops", ...m }); room.lock(b); return true;
+  Object.assign(put, { before, after }); room.write(op); room.lock(b); return true;
 }
 // 戻す・やり直す。自分が書いた分だけ
 function roomBack(k) {
@@ -902,6 +912,36 @@ function closed(p, w0, name, put) {
   if (then !== on) { const q = T.compile(d, n), m = d.measures; d = q.bars[p.bi].mi === m.length - 1 && !m[m.length - 1].open ? { ...d, tail: [...d.tail, "#" + (then ? ON : OFF)] } : T.setCmd(d, q, { bi: p.bi + 1, a: 0, b: 1 }, then ? ON : OFF); }
   commit(d);
 }
+// ほかの人の居場所。PC 版と同じく縦の点線と名札で出し、画面の外の人は出さない
+function drawHere(X, y, h) {
+  if (!room || !room.here.size) return; const tags = [];
+  for (const [who, q] of [...room.here].sort((a, b) => a[0] < b[0] ? -1 : 1)) {
+    if (q.x == null || q.course != null && q.course !== nos.course) continue; const x = X(q.x); if (x < (mode === "cmd" ? L.lab : 0) || x > L.W) continue;
+    g.strokeStyle = g.fillStyle = room.color(who); g.lineWidth = 2; g.setLineDash([5, 4]); g.beginPath(); g.moveTo(x, y); g.lineTo(x, y + h); g.stroke(); g.setLineDash([]);
+    g.font = `700 11px ${FONT}`; const w = g.measureText(who).width + 10, l = x + 3 + w > L.W ? x - 3 - w : x + 3; let t = y + 2; while (tags.some(([a, b, z]) => a < l + w && a + z > l && b === t)) t += 18; tags.push([l, t, w]);
+    g.beginPath(); g.roundRect(l, t, w, 17, 4); g.fill(); text(who, l + 5, t + 9, 11, "#10141d", "left", 700);
+  }
+}
+// 届くのは1秒に数回なので、間はなめらかに寄せる。動いている間は true
+function walk(dt) {
+  let busy = false; if (!room) return busy;
+  for (const q of room.here.values()) { const s = q.ct + c.offset, p = T.posAt(c, Math.max(0, s)), w = s < 0 ? s * c.bars[0].bpm / 240 : c.bars[p.bi].w + p.p * c.bars[p.bi].len; if (q.x == null || Math.abs(w - q.x) > 2 || Math.abs(w - q.x) < .002) q.x = w; else { q.x += (w - q.x) * (1 - Math.exp(-dt * 12)); busy = true; } }
+  return busy;
+}
+let told = "";
+setInterval(() => {
+  if (!room || !room.ot) return; room.watch(); if (room.off) { told = ""; return; }
+  const bi = at(view).bi, m = c.bars[bi].mi, ct = +((playing ? playing.pos : secW(view)) - c.offset).toFixed(4), pos = nos.from ? nos.from[m < 0 ? nos.from.length - 1 : m] ?? 0 : 0, k = [ct, nos.course, room.people].join("\n");
+  if (k !== told) { told = k; room.send({ t: "here", who: room.me, pos, ct, course: nos.course }); }
+}, 200);
+// 合作の間は画面を消さない。消えた後に戻ったら、繋がっているかを確かめる
+let lamp = null;
+async function awake() {
+  const want = !!room && !document.hidden; if (!want) { const l = lamp; lamp = null; if (l && l.release) l.release().catch(() => { }); return; }
+  if (lamp || !navigator.wakeLock) return; lamp = {}; try { const l = await navigator.wakeLock.request("screen"); if (!room) return l.release(); lamp = l; l.addEventListener("release", () => { if (lamp === l) lamp = null; }); } catch (_) { lamp = null; }
+}
+let hid = 0; document.addEventListener("visibilitychange", () => { if (document.hidden) hid = Date.now(); else if (room && hid && Date.now() - hid > 3000) room.probe(); awake(); });
+addEventListener("online", () => room && room.probe());
 function drawLocks(X, y, h) {
   if (!room || !room.locks.size) return; const now = Date.now();
   for (const b of c.bars) { const l = b.mi >= 0 && room.locks.get(nos.course + "\n" + nos.no[b.mi]); if (l && l.until > now) box(X(b.w), y, X(b.w + b.len) - X(b.w), h, room.color(l.who) + "38"); }
@@ -920,7 +960,7 @@ function follow(first) {
   }
   let d = T.parse(room.ot.text, course); if (!d && (d = T.parse(room.ot.text, 0))) course = 0; if (!d) return first && toast("#START が見つかりません");
   seen = room.ot.text; nos = S.numbers(seen, course);
-  const off = c.offset, bpm = c.bars; use(d); if (first) val.BPMCHANGE = num(c.bpm0); if (!playing) return;
+  const off = c.offset, bpm = c.bars; use(d); if (first) { val.BPMCHANGE = num(c.bpm0); buttons(); } if (!playing) return;
   // 流している間: 時刻が変わっていなければ、まだ並べていない打音だけ差し替える
   const now = playing.pos, i = T.barAtW(c, view), same = c.offset === off && bpm[i] && Math.abs(bpm[i].sec - c.bars[i].sec) < 1e-6; if (!same) { A.stop(); playing = null; return play(now); }
   playing.q = c.hits = hits(); playing.i = from(playing.q, playing.until ?? now);
@@ -932,13 +972,13 @@ async function roomSong(bytes, name) {
 }
 function ended(why) {
   const had = !!mine; $("talk").hidden = true; $("who").hidden = true; $("app").classList.remove("room"); if (playing) stop();
-  if (!had) { room = null; $("sheet").hidden = true; return ENDS[why] && toast(ENDS[why]); }
+  if (!had) { room = null; awake(); $("sheet").hidden = true; return ENDS[why] && toast(ENDS[why]); }
   // 部屋の譜面は端末に残らないので、しまう前に書き出せるようにする
   sheet(`<h2>${ENDS[why] || "退室しました"}</h2><button class="b" id="eZip">合作の譜面を zip で書き出す</button><button class="b pri" id="yes">自分の譜面に戻る</button>`); $("card").dataset.hold = "1";
   $("eZip").onclick = () => output(true, () => ended(why)); $("yes").onclick = home;
 }
 async function home() {
-  const m = mine; mine = room = null; $("sheet").hidden = true; closeAsk(); songNo++; A.track.bytes = A.track.buf = A.track.peaks = null; sel.clear();
+  const m = mine; mine = room = null; awake(); $("sheet").hidden = true; closeAsk(); songNo++; A.track.bytes = A.track.buf = A.track.peaks = null; sel.clear();
   ({ undo, redo, course, fname } = m); view = m.view; aim = null; doc = m.doc; use(doc); val.BPMCHANGE = num(c.bpm0); buttons();
   if (m.song) { const no = songNo; try { if (await A.load(m.song.bytes, m.song.name) && no === songNo) { wake(); await K.put(m.song.bytes, m.song.name); } } catch (_) { } }
 }

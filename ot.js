@@ -43,6 +43,8 @@ export class Client {
     Object.assign(this, { text, sent, wait, rev }); return out;
   }
 }
+// a を b にする操作(違う所を1つにまとめる)
+export function between(a, b) { const x = Array.from(a), y = Array.from(b), n = Math.min(x.length, y.length), out = []; let i = 0, j = 0; while (i < n && x[i] === y[i]) i++; while (j < n - i && x[x.length - 1 - j] === y[y.length - 1 - j]) j++; push(out, i); push(out, i + j - x.length); push(out, y.slice(i, y.length - j).join("")); push(out, j); return out; }
 // op を打ち消す操作。1か所では必ず「消してから入れる」順にする。逆だと、同じ所へほかの人が足した小節の手前に入って、小節の途中で切れる
 export function invert(op, text) {
   const a = Array.from(text), out = []; let i = 0, cut = 0, put = ""; const flush = () => { push(out, -cut); push(out, put); cut = 0; put = ""; };

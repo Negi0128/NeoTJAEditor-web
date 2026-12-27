@@ -1,5 +1,5 @@
 // 電波が無くても開けるように、アプリの中身を端末に置く。V は中身から作る印(node stamp.mjs)で、変わると全部を取り直す
-const V = "6bf7497e95", NAME = "neotja-mobile-";
+const V = "721b3e329b", NAME = "neotja-mobile-";
 const FILES = ["./", "style.css", "manifest.webmanifest", "icon-180.png", "icon-512.png", "app.js", "audio.js", "keep.js", "room.js", "ot.js", "share.js", "tja.js", "out.js", "take.js", "work.js", "guess.js", "lib/ogg.wasm", "free/don.wav", "free/ka.wav"];
 addEventListener("install", e => e.waitUntil(caches.open(NAME + V).then(c => c.addAll(FILES.map(f => new Request(f, { cache: "reload" })))).then(() => skipWaiting())));
 addEventListener("activate", e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith(NAME) && n !== NAME + V).map(n => caches.delete(n)))).then(() => clients.claim())));

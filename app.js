@@ -808,12 +808,11 @@ $("menu").onclick = () => {
   const text = T.build(doc), list = T.courses(text);
   const row = (name, html) => `<section><h3>${name}</h3><div>${html}</div></section>`, b = (id, name) => `<button class="b" id="${id}">${name}</button>`;
   sheet(`<header><h2>${esc(c.title || "無題")}</h2>${room ? "" : `<button id="fHome">タイトルに戻る</button>`}<button id="fHelp">ヘルプ</button></header>`
-    + (room ? "" : row("ファイル", `<label class="b">開く<input type="file" id="fOpen" multiple></label>` + b("fNew", "新しい譜面を作成") + (others().length ? b("fLast", "最近の譜面") : "")))
-    + (room ? "" : row("TJA", b("fText", "直接編集") + b("fTidy", "TJA校正")))
-    + row("保存", b("fZip", "zip") + b("fTwo", "tja と ogg") + b("fImg", "譜面画像"))
-    + (list.length > 1 || !room ? row("コース", list.map((x, i) => `<button class="b${i === course ? " on" : ""}" data-k="${i}">${esc(x.name)} ★${esc(x.level)}</button>`).join("") + (room || !spare(list).length ? "" : b("fAdd", "追加"))) : "")
-    + (room ? "" : row("ヘッダ", b("fInfo", "曲の情報") + b("fBpm", "BPM") + b("fMeter", "拍子") + b("fOff", "OFFSET")) + row("合作", b("fRoom", "ルームに入室")))
-    + (canFull() ? row("画面", b("fFull", document.fullscreenElement ? "全画面をやめる" : "全画面")) : ""));
+    + `<div class="cols"><div>${(room ? "" : row("ファイル", `<label class="b">開く<input type="file" id="fOpen" multiple></label>` + b("fNew", "新しい譜面を作成") + (others().length ? b("fLast", "最近の譜面") : "")))
+      + (room ? "" : row("TJA", b("fText", "直接編集") + b("fTidy", "TJA校正")))
+      + row("保存", b("fZip", "zip") + b("fTwo", "tja と ogg") + b("fImg", "譜面画像"))
+      + (canFull() ? row("画面", b("fFull", document.fullscreenElement ? "全画面をやめる" : "全画面")) : "")}</div><div>${(list.length > 1 || !room ? row("コース", list.map((x, i) => `<button class="b${i === course ? " on" : ""}" data-k="${i}">${esc(x.name)} ★${esc(x.level)}</button>`).join("") + (room || !spare(list).length ? "" : b("fAdd", "追加"))) : "")
+      + (room ? "" : row("ヘッダ", b("fInfo", "曲の情報") + b("fBpm", "BPM") + b("fMeter", "拍子") + b("fOff", "OFFSET")) + row("合作", b("fRoom", "ルームに入室")))}</div></div>`);
   $("card").classList.add("menu"); if ($("fFull")) $("fFull").onclick = () => { $("sheet").hidden = true; full(); };
   const h = T.heads(doc), shut = f => () => { $("sheet").hidden = true; f(); };
   $("fZip").onclick = () => output(true); $("fTwo").onclick = () => output(false);

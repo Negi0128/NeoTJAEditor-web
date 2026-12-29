@@ -785,7 +785,7 @@ $("menu").onclick = () => {
   sheet(`<h2>${esc(c.title || "無題")}</h2>`
     + (room ? "" : row("ファイル", `<label class="b">開く<input type="file" id="fOpen" multiple></label>` + b("fNew", "新しい譜面を作成")))
     + (room ? "" : row("TJA", b("fText", "直接編集") + b("fTidy", "校正")))
-    + row("書き出し", b("fZip", "zip") + b("fTwo", "tja と ogg") + b("fImg", "譜面画像"))
+    + row("保存", b("fZip", "zip") + b("fTwo", "tja と ogg") + b("fImg", "譜面画像"))
     + (list.length > 1 || !room ? row("コース", list.map((x, i) => `<button class="b${i === course ? " on" : ""}" data-k="${i}">${esc(x.name)} ★${esc(x.level)}</button>`).join("") + (room || !spare(list).length ? "" : b("fAdd", "追加"))) : "")
     + (room ? "" : row("ヘッダ", b("fInfo", "曲の情報") + b("fBpm", "BPM") + b("fMeter", "拍子") + b("fOff", "OFFSET")) + row("合作", b("fRoom", "ルームに入室")))
     + (canFull() ? row("画面", b("fFull", document.fullscreenElement ? "全画面をやめる" : "全画面")) : ""));
@@ -796,7 +796,7 @@ $("menu").onclick = () => {
   $("fImg").onclick = picture;
   if (room) return;
   $("fText").onclick = shut(write); $("fTidy").onclick = shut(tidy); if ($("fAdd")) $("fAdd").onclick = () => another(text, list);
-  $("fRoom").onclick = enter;
+  $("fRoom").onclick = () => enter();
   $("fBpm").onclick = shut(() => adjust("BPM", num(c.bpm0), KIND.BPMCHANGE, (d, x) => T.setHead(d, "BPM", x)));
   $("fOff").onclick = shut(() => adjust("OFFSET", num(c.offset), { sign: true, step: .01, fix: s => real(s) }, (d, x) => T.setHead(d, "OFFSET", x)));
   $("fMeter").onclick = shut(() => { const m = T.cmdAt(c, 0, "MEASURE"); ask(m ? m.value : "4/4", v => setMeter(0, v), { ...KIND.MEASURE, label: "拍子" }); });
@@ -996,13 +996,14 @@ const saved2 = (k, v) => { try { if (v !== undefined) localStorage.setItem(k, v)
 const pasts = () => { try { const q = JSON.parse(saved2("neotja-web-rooms")); return Array.isArray(q) ? q.filter(x => x && typeof x.url === "string") : []; } catch (_) { return []; } };
 const setPasts = q => saved2("neotja-web-rooms", JSON.stringify(q.slice(0, 4)));
 function remember() { if (!room.url || !room.people.length || room.off) return; const e = { url: room.url, title: room.info.title || "", host: room.people[0] }, q = pasts(); if (q[0] && JSON.stringify(q[0]) === JSON.stringify(e)) return; setPasts([e, ...q.filter(x => x.url !== e.url)]); }
-function enter() {
-  const old = pasts();
-  sheet(`<h2>ルームに入室</h2><label class="f"><span>名前</span><input id="rN" value="${esc(saved2("neotja-web-name"))}" autocomplete="off"></label><div class="f code"><span>招待コード</span><input id="rC" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"><button id="rP">貼り付け</button></div>${old.length ? `<div class="f past"><span>過去のルーム</span><div>${old.map((x, i) => `<button class="b" data-r="${i}"><span>${esc(x.title || "無題")}</span><small>${esc(x.host || "")}</small></button>`).join("")}</div></div>` : ""}
-    <div class="two"><button class="b" id="no">やめる</button><button class="b pri" id="yes">入室</button></div>`);
+// only: 起動画面からは、招待コードの欄("new")か過去のルーム("past")の片方だけを出す
+function enter(only) {
+  const old = only === "new" ? [] : pasts(), past = only === "past";
+  sheet(`<h2>${past ? "過去に入室したルーム" : "ルームに入室"}</h2><label class="f"><span>名前</span><input id="rN" value="${esc(saved2("neotja-web-name"))}" autocomplete="off"></label><div class="f code"${past ? " hidden" : ""}><span>招待コード</span><input id="rC" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"><button id="rP">貼り付け</button></div>${old.length ? `<div class="f past"><span>${past ? "ルーム" : "過去のルーム"}</span><div>${old.map((x, i) => `<button class="b" data-r="${i}"><span>${esc(x.title || "無題")}</span><small>${esc(x.host || "")}</small></button>`).join("")}</div></div>` : ""}
+    ${past ? `<button class="b" id="no">やめる</button>` : `<div class="two"><button class="b" id="no">やめる</button><button class="b pri" id="yes">入室</button></div>`}`);
   $("card").classList.add("join"); $("no").onclick = () => { $("sheet").hidden = true; };
   $("rP").onclick = async () => { try { $("rC").value = (await navigator.clipboard.readText()).trim(); } catch (_) { toast("貼り付けできませんでした。欄を長押しして貼ってください"); } };
-  $("card").querySelectorAll("[data-r]").forEach(b => { b.onclick = () => go(old[+b.dataset.r].url, true); }); $("yes").onclick = () => go($("rC").value);
+  $("card").querySelectorAll("[data-r]").forEach(b => { b.onclick = () => go(old[+b.dataset.r].url, true); }); if (!past) $("yes").onclick = () => go($("rC").value);
   const go = (code, past) => {
     const name = R.clip($("rN").value), a = R.address(code, location.protocol === "https:"); if (!name) return toast("名前を入れてください"); if (a.bad) return toast(a.bad);
     saved2("neotja-web-name", name); const id = saved2("neotja-web-id") || saved2("neotja-web-id", [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, "0")).join(""));
@@ -1128,9 +1129,9 @@ async function roomSong(bytes, name) {
 }
 function ended(why) {
   const had = !!mine; if ((why === "gone" || why === "old") && room) setPasts(pasts().filter(x => x.url !== room.url)); $("talk").hidden = true; $("who").hidden = true; $("app").classList.remove("room"); if (playing) stop();
-  if (!had) { room = null; awake(); $("sheet").hidden = true; return ENDS[why] && toast(ENDS[why]); }
+  if (!had) { room = null; awake(); $("sheet").hidden = true; $("hPast").disabled = !pasts().length; return ENDS[why] && toast(ENDS[why]); }
   // 部屋の譜面は端末に残らないので、しまう前に書き出せるようにする
-  sheet(`<h2>${ENDS[why] || "退室しました"}</h2><button class="b" id="eZip">合作の譜面を zip で書き出す</button><button class="b pri" id="yes">自分の譜面に戻る</button>`); $("card").dataset.hold = "1";
+  sheet(`<h2>${ENDS[why] || "退室しました"}</h2><button class="b" id="eZip">合作の譜面を zip で保存</button><button class="b pri" id="yes">自分の譜面に戻る</button>`); $("card").dataset.hold = "1";
   $("eZip").onclick = () => output(true, () => ended(why)); $("yes").onclick = home;
 }
 async function home() {
@@ -1152,8 +1153,8 @@ let saved = null; try { auto = localStorage.getItem("neotja-web-auto") !== "0"; 
 setAuto(auto);
 const last0 = !!saved && open(saved.text, saved.course, saved.name || ""); if (last0) restore(); else open(SAMPLE);
 /* ---- 起動画面。後ろには前回の譜面をもう開いてあるので、続きからはどけるだけ。曲名は出さない(画面を映していることがある) ---- */
-$("home").hidden = false; $("hNext").disabled = !last0;
-$("hNext").onclick = () => { $("home").hidden = true; }; $("hNew").onclick = fresh; $("hRoom").onclick = enter; $("hHelp").onclick = () => toast("ヘルプは準備中です");
+$("home").hidden = false; $("hNext").disabled = !last0; $("hPast").disabled = !pasts().length;
+$("hNext").onclick = () => { $("home").hidden = true; }; $("hNew").onclick = fresh; $("hRoom").onclick = () => enter("new"); $("hPast").onclick = () => enter("past"); $("hHelp").onclick = () => toast("ヘルプは準備中です");
 $("hOpen").onchange = e => { files([...e.target.files]); e.target.value = ""; };
 new ResizeObserver(orient).observe(document.body); addEventListener("orientationchange", () => setTimeout(orient, 200)); orient();
 // 試験から中を見るための口

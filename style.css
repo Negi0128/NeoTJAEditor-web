@@ -82,8 +82,9 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.2;stroke
 #home{position:absolute;inset:0;padding:12px calc(var(--er) + 22px) max(12px,var(--sb)) calc(var(--el) + 6px);display:grid;grid-template-columns:1.08fr 1fr;align-items:center;gap:28px;background:radial-gradient(70% 110% at 18% 30%,#2a5fae66,#0000 70%),radial-gradient(60% 90% at 92% 96%,#4f9cf930,#0000 70%),var(--bg)}
 #home>div:first-child{display:flex;flex-direction:column;align-items:center;gap:min(18px,4.4vh)}#home img{width:min(112px,29vh);border-radius:23%;box-shadow:0 10px 34px #0009}
 #home h1{font-size:clamp(26px,4.5vw,42px);font-weight:800;letter-spacing:-.02em;text-align:center;line-height:1.1}#home h1 b{display:block;font-size:.56em;font-weight:600;letter-spacing:.02em;color:#9cc6ff;margin-top:5px}
-#home>div:last-child{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;max-width:420px}
-#home button,#home label{position:relative;height:min(54px,15vh);border-radius:15px;background:#ffffff12;border:1px solid #ffffff24;display:grid;place-items:center;font-size:13.5px;white-space:nowrap;overflow:hidden}
-#home #hNew,#home #hNext{grid-column:1/-1;height:min(70px,19vh);font-size:18px}#home #hNew{background:var(--acc);border-color:#8fc0ff;color:#fff}
+#home>div:last-child{display:grid;grid-template-columns:1fr 1fr;gap:10px;max-width:420px}
+#home button,#home label{position:relative;height:min(60px,16.5vh);border-radius:15px;background:#ffffff12;border:1px solid #ffffff24;display:grid;place-content:center;justify-items:center;gap:5px;font-size:14.5px;white-space:nowrap;overflow:hidden}
+#home small{font-size:11.5px;font-weight:500;color:#a9b4cf}#home #hNew,#home #hHelp{grid-column:1/-1}#home #hNew{height:min(66px,18vh);font-size:18px}#home #hHelp{height:min(46px,12.5vh)}#home #hNew{background:var(--acc);border-color:#8fc0ff;color:#fff}
 #home button:active,#home label:active{filter:brightness(1.3)}#home input{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:40px}
 @media (max-width:600px){.cmd[data-c=GOGO] small{white-space:normal;line-height:1.1}}
+@media (max-width:700px){#home{gap:16px;grid-template-columns:.8fr 1fr}#home button,#home label{font-size:13px}}

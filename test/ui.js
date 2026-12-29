@@ -310,3 +310,8 @@ export async function lately(n) {
   }
   return o;
 }
+// ☰ から起動画面へ戻り、続きから元の譜面へ
+export async function title() {
+  const o = {}; neo.open("TITLE:t\nBPM:120\nCOURSE:Oni\n#START\n1,\n#END\n"); btn("sel"); btn("play"); await wait(100); $("menu").click(); $("fHome").click(); await wait(50); o.home = [!$("home").hidden, neo.s.playing, neo.s.selOn, $("hNext").disabled, $("sheet").hidden];
+  $("hNext").click(); if (!$("sheet").hidden) document.querySelector("[data-l]").click(); o.back = [$("home").hidden, neo.text().includes("TITLE:t")]; $("menu").click(); $("fHelp").click(); await wait(300); o.help = !$("help").hidden; $("hX").click(); return o;
+}

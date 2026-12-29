@@ -806,7 +806,7 @@ $("menu").onclick = () => {
   if (playing) stop();
   const text = T.build(doc), list = T.courses(text);
   const row = (name, html) => `<section><h3>${name}</h3><div>${html}</div></section>`, b = (id, name) => `<button class="b" id="${id}">${name}</button>`;
-  sheet(`<header><h2>${esc(c.title || "無題")}</h2><button id="fHelp">ヘルプ</button></header>`
+  sheet(`<header><h2>${esc(c.title || "無題")}</h2>${room ? "" : `<button id="fHome">タイトルに戻る</button>`}<button id="fHelp">ヘルプ</button></header>`
     + (room ? "" : row("ファイル", `<label class="b">開く<input type="file" id="fOpen" multiple></label>` + b("fNew", "新しい譜面を作成") + (others().length ? b("fLast", "最近の譜面") : "")))
     + (room ? "" : row("TJA", b("fText", "直接編集") + b("fTidy", "校正")))
     + row("保存", b("fZip", "zip") + b("fTwo", "tja と ogg") + b("fImg", "譜面画像"))
@@ -817,7 +817,7 @@ $("menu").onclick = () => {
   const h = T.heads(doc), shut = f => () => { $("sheet").hidden = true; f(); };
   $("fZip").onclick = () => output(true); $("fTwo").onclick = () => output(false);
   $("card").querySelectorAll("[data-k]").forEach(b => { b.onclick = () => { if (room) seeCourse(+b.dataset.k); else open(text, +b.dataset.k, fname, true); $("sheet").hidden = true; }; });
-  $("fImg").onclick = picture; $("fHelp").onclick = shut(guide);
+  $("fImg").onclick = picture; $("fHelp").onclick = shut(guide); if ($("fHome")) $("fHome").onclick = shut(() => title());
   if (room) return;
   $("fText").onclick = shut(write); $("fTidy").onclick = shut(tidy); if ($("fAdd")) $("fAdd").onclick = () => another(text, list);
   $("fRoom").onclick = () => enter();
@@ -1191,7 +1191,8 @@ setAuto(auto);
 if (saved && saved.id) cur = saved.id; const last0 = !!saved && open(saved.text, saved.course, saved.name || "", true); if (last0) restore(); else { cur = mint(); open(SAMPLE, 0, "", true); raw = true; }
 K.only([cur, ...others().map(x => x.id)]).catch(() => { });
 /* ---- 起動画面。後ろには前回の譜面をもう開いてあるので、続きからはどけるだけ。曲名は出さない(画面を映していることがある) ---- */
-$("home").hidden = false; $("hNext").disabled = !last0 && !others().length; $("hPast").disabled = !pasts().length;
+function title(boot) { if (playing) stop(); closeAsk(); if (selOn) setSel(false); flush(); $("hNext").disabled = boot === true && untouched() && !others().length; $("hPast").disabled = !pasts().length; $("home").hidden = false; }
+title(true);
 $("hNext").onclick = () => { if (others().length) recent(); else $("home").hidden = true; }; $("hNew").onclick = fresh; $("hRoom").onclick = () => enter("new"); $("hPast").onclick = () => enter("past"); $("hHelp").onclick = guide;
 $("hOpen").onchange = e => { files([...e.target.files]); e.target.value = ""; };
 new ResizeObserver(orient).observe(document.body); addEventListener("orientationchange", () => setTimeout(orient, 200)); orient();

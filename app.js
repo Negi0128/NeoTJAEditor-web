@@ -138,6 +138,7 @@ function putCmd(pen, w) {
 }
 function setMode(m) {
   if (m === mode) return; if (selOn) setSel(false); mode = m; closeAsk(); $("pal").hidden = m !== "note"; $("cmds").hidden = m !== "cmd"; $("app").classList.toggle("play", m === "play");
+  if (m === "play") $("keys").append($("auto"), $("rate")); else $("snd").before($("auto"), $("rate"));     // 再生中も押せるように
   document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.m === m)); wake();
 }
 
@@ -256,18 +257,19 @@ function fit() {
   // 切り欠きのある側だけ空ける。iPhone は左右どちらにも同じ余白を申告する。
   const turned = window.orientation ?? (screen.orientation ? screen.orientation.angle : 0);
   const sl = px("--sl"), sr = px("--sr"), notchRight = sl > 20 && (turned === -90 || turned === 270);
-  const pl = notchRight ? 14 : Math.max(sl, 10), pr = notchRight ? sr : 10, sb = px("--sb");
-  const topH = Math.max(40, Math.min(48, H * .118)), keyH = Math.max(56, Math.min(76, H * .175)), keyY = H - Math.max(sb - 3, 10) - keyH;
-  const ruler = 22, songH = 16, gogoH = Math.max(24, Math.min(34, H * .085)), laneY = topH + ruler, songY = keyY - 10 - songH, gogoY = songY - 8 - gogoH;
-  L = { W, H, r, pl, pr, topH, ruler, laneY, laneH: gogoY - laneY, gogoY, gogoH, songY, songH, keyY, keyH };
+  // el・er: 画面の端の余白。pl・pr: 左右の列まで入れた、レーンの左右
+  const el = notchRight ? 8 : Math.max(sl, 8), er = notchRight ? sr : 8, pl = el + 66, pr = er + 52, sb = px("--sb"), low = H < 320;
+  const topH = 4, keyH = low ? 46 : Math.max(56, Math.min(76, H * .175)), keyY = H - Math.max(sb - 3, low ? 4 : 10) - keyH;
+  const ruler = low ? 16 : 22, songH = low ? 10 : 16, gogoH = Math.max(24, Math.min(34, H * .085)), laneY = topH + ruler, songY = keyY - (low ? 5 : 10) - songH, gogoY = songY - (low ? 4 : 8) - gogoH;
+  L = { W, H, r, el, er, pl, pr, topH, ruler, laneY, laneH: gogoY - laneY, gogoY, gogoH, songY, songH, keyY, keyH };
   let y = laneY; const u = (songY - 5 - laneY) / ROWS.reduce((a, b) => a + b[1], 0);
   L.rows = ROWS.map(([label, h, kind]) => { const z = { label, kind, y, h: h * u }; y += z.h; return z; }); L.lab = pl + 60;
-  // プレビュー: Neo のレーン(947×130、下の段 29)をそのまま縮める。左は太鼓の分だけ
-  const px0 = pl + 118, ps = (W - px0 - 4) / 947, ph = 130 * ps, pf = 29 * ps;
-  Object.assign(L, { px0, ps, ph, pf, py: Math.round(topH + (keyY - topH - ph - pf) * .4) });
-  $("app").classList.toggle("small", W - pl - pr < 740);
+  // プレビュー: Neo のレーン(947×130、下の段 29)をそのまま縮める。左は太鼓の分だけ。止めても縮尺は変えず、左右の列が上に載る
+  const px0 = el + 118, ps = (W - px0 - 4) / 947, ph = 130 * ps, pf = 29 * ps;
+  Object.assign(L, { px0, ps, ph, pf, py: Math.round(topH + (keyY - topH - ph - pf) * .52) });
+  $("app").classList.toggle("small", W - el - er < 740);
   L.nx = Math.round(pl + (W - pl - pr) * .38); L.nr = Math.min(23, L.laneH * .16);
-  for (const [k, v] of Object.entries({ pl, pr, topH, keyY, keyH })) $("app").style.setProperty("--" + k, v + "px");
+  for (const [k, v] of Object.entries({ el, er, topH, keyY, keyH })) $("app").style.setProperty("--" + k, v + "px");
   wake();
 }
 
@@ -316,9 +318,9 @@ function drawBox(X) {
 }
 const picked = z => sel.size > 0 && sel.has(keyOf(z));
 function drawEnd() {
-  drawSong();
-  const s = playing ? playing.pos : secW(view);
-  $("mNo").textContent = `${at(view).bi + 1} 小節`; $("time").textContent = mmss(s);
+  const { W, pl, pr, el, er, topH, ruler, keyY, py, ph, pf } = L, s = playing ? playing.pos : secW(view), run = !!playing && mode === "play"; drawSong(); $("app").classList.toggle("run", run);
+  if (!run) { if (mode !== "play") box(0, 0, pl - 4, keyY, C.bg); box(W - pr + 4, 0, pr - 4, keyY, C.bg); }     // 左右の列の下
+  if (mode === "play") text(mmss(s), W - (run ? er : pr) - 4, py + ph + pf + 13, 12, C.dim, "right", 400); else { box(W - pr - 66, topH, 70, ruler, C.bg2); text(mmss(s), W - pr, topH + ruler / 2, 11.5, C.fg, "right"); }
 }
 // 刻みと小節線
 function drawGrid(X, z, wl, wr, laneY, laneH, al) {
@@ -356,7 +358,7 @@ function drawNotes(X, wl, wr, my, nr, grip) {
 }
 // プレビュー: Neo と同じ流れ方(1拍 240、速さは BPM×SCROLL)。叩いた音符は消える
 function drawPlay() {
-  const { W, topH, ruler, px0, ps, ph, pf, py, pl } = L, s = playing ? playing.pos : secW(view), x0 = px0 + 4, jx = x0 + 81 * ps, my = py + ph / 2, fy = py + ph + pf / 2, r = 35.5 * ps;
+  const { W, topH, ruler, px0, ps, ph, pf, py, pl, el } = L, s = playing ? playing.pos : secW(view), x0 = px0 + 4, jx = x0 + 81 * ps, my = py + ph / 2, fy = py + ph + pf / 2, r = 35.5 * ps;
   if (!c.caps) { c.caps = T.captions(c.notes); c.hits = c.hits || hits(); c.combo = c.notes.filter(n => !n.end).map(n => n.sec).sort((a, b) => a - b); }
   const live = playing ? 1e-9 : -1e-6, past = t => t <= s + live - 1e-9, at = (n, t = n.sec) => jx + (t - s) * n.bpm * 4 * n.scroll * ps;
   box(0, topH, W, ruler, C.bg); box(x0, py, W, ph, "#2c2a2c"); box(x0, py + ph, W, pf, "#8c8c8e");
@@ -395,7 +397,7 @@ function drawPlay() {
   { const q = auto && N.now(offs.length ? c.notes.filter(n => !missed(n.sec)) : c.notes, s), room = py - topH - 4; if (q) { g.globalAlpha = q.a; if (q.balloon) N.bubble(g, jx + 112 * ps, py + 2 * ps, Math.min(room, 100 * ps), q.count, FONT); else N.fan(g, jx + 150 * ps, py + 4 * ps, Math.min(room, 128 * ps), q.count, FONT); g.globalAlpha = 1; } }
   // 太鼓。叩いた所が光る(大は左右とも)。右手から交互
   box(0, py - 3, px0, 3, "#000"); box(0, py, px0, ph + pf, "#1c1e24"); box(px0, py, 4, ph + pf, "#000");
-  const cx = pl + 60, cy = py + (ph + pf) / 2, q = Math.min(54, (ph + pf) / 2 - 6), lit = {}, H = c.hits;
+  const cx = playing ? el + 60 : pl + 25, cy = py + (ph + pf) / 2, q = Math.min(playing ? 54 : 25, (ph + pf) / 2 - 6), lit = {}, H = c.hits;
   if (playing) { let lo = 0, hi = H.length; while (lo < hi) { const m = (lo + hi) >> 1; if (H[m][0] <= s) lo = m + 1; else hi = m; }
     for (let i = lo - 1; i >= 0 && s - H[i][0] < .12; i--) { const [t, k] = H[i]; if (missed(t)) continue; const f = k.toLowerCase(), a = 1 - (s - t) / .12; for (const side of k === f ? [i % 2] : [0, 1]) lit[f + side] = Math.max(lit[f + side] || 0, a); } }
   const half = (R, side, col, a = 1) => { g.globalAlpha = a; g.beginPath(); g.arc(cx, cy, R, side ? Math.PI / 2 : -Math.PI / 2, side ? Math.PI * 1.5 : Math.PI / 2); g.fillStyle = col; g.fill(); g.globalAlpha = 1; };
@@ -474,7 +476,7 @@ function drawWave(X, my, h, z) {
 }
 // 下の棒: 曲全体の音符の多さ
 // プレビューでは再生ボタンの右、ほかの画面では下のキーの上
-const songBox = () => mode === "play" ? { x: L.pl + L.keyH + 18, w: L.W - L.pl - L.pr - L.keyH - 24, y: L.keyY + L.keyH / 2 - 16, h: 32 } : { x: L.pl, w: L.W - L.pl - L.pr, y: L.songY, h: L.songH };
+const songBox = () => mode === "play" ? { x: L.el + L.keyH + 16, w: L.W - L.el - L.er - L.keyH - 150, y: L.keyY + L.keyH / 2 - 16, h: 32 } : { x: L.pl, w: L.W - L.pl - L.pr, y: L.songY, h: L.songH };
 const songW = () => Math.max(1, c.endW, view);
 function drawSong() {
   const { x, w, y, h } = songBox(), n = Math.floor(w / 4), S = songW();
@@ -574,7 +576,7 @@ cv.addEventListener("pointerdown", e => {
   if (fingers.size === 2 && drag && drag.kind !== "song" && drag.kind !== "tail" && !(drag.kind === "move" && drag.moved)) {
     const [a, b] = [...fingers.values()]; letGo(); drag = null; pinch = { d: Math.abs(a.x - b.x) || 1, z: zoom, w: view + ((a.x + b.x) / 2 - L.nx) / ppw() }; aim = null; return;
   }
-  if (fingers.size > 1 || y < L.topH) return;
+  if (fingers.size > 1 || y < L.topH || mode !== "play" && y < L.keyY && (x >= 0 && x < L.pl - 4 || x > L.W - L.pr + 4 && x < L.W)) return;     // 左右の列の隙間
   const fly = coast && aim != null && Math.abs(aim - view) * ppw() > 6; coast = false; if (fly) aim = wOf(snapW(view));
   const live = !!playing || fly, song = y >= (mode === "play" ? L.keyY : L.songY - 4), lane = y >= L.laneY && y < (mode === "cmd" ? L.songY - 4 : L.gogoY) && mode !== "play", edit = lane && mode === "note" && !asking && !selOn;
   if (playing) stop();
@@ -653,7 +655,7 @@ $("snd").onclick = async () => {
   const ok = await A.again(); toast(ok ? "音声を再接続しました" : "再接続できませんでした。もう一度押してください");
   if (ok && s !== null && !playing) play(s);
 };
-$("rate").onclick = () => pop("down", RATES.map(v => [v, "×" + v.toFixed(2).replace(/0$/, "")]), rate, setRate);
+$("rate").onclick = () => pop(mode === "play" ? "up" : "down", RATES.map(v => [v, "×" + v.toFixed(2).replace(/0$/, "")]), rate, setRate);
 let onCancel = null, onKey = null;
 // 縦のまま持っているとき、iPhone のキーボードは縦に出る。文字を打つ窓はそれに合わせて縦に出す
 function upright(el, on) { el.dataset.up = on ? "1" : ""; const v = !!(on && turn); el.classList.toggle("up", v); const to = v ? document.body : $("app"); if (el.parentNode !== to) to.append(el); }
@@ -723,6 +725,12 @@ function open(text, k = 0, name = "") {
 const esc = s => s.replace(/[&<>"]/g, x => `&#${x.charCodeAt(0)};`);
 function sheet(html, up) { upright($("sheet"), up); $("card").className = ""; $("card").dataset.hold = ""; $("card").innerHTML = html; $("sheet").hidden = false; }
 $("sheet").addEventListener("click", e => { if (e.target === $("sheet") && !$("card").dataset.hold) $("sheet").hidden = true; });
+// 全画面。iPhone のブラウザには無いので、出せる端末だけ。ホーム画面から開いているときは要らない
+const canFull = () => !!document.fullscreenEnabled && !matchMedia("(display-mode:standalone)").matches;
+async function full() {
+  if (document.fullscreenElement) return document.exitFullscreen().catch(() => { });
+  try { await document.documentElement.requestFullscreen({ navigationUI: "hide" }); if (screen.orientation && screen.orientation.lock) await screen.orientation.lock("landscape").catch(() => { }); } catch (_) { toast("全画面にできませんでした"); }
+}
 $("menu").onclick = () => {
   if (playing) stop();
   const text = T.build(doc), list = T.courses(text);
@@ -731,8 +739,9 @@ $("menu").onclick = () => {
     + (room ? "" : row("ファイル", `<label class="b">開く<input type="file" id="fOpen" multiple></label>` + b("fNew", "新しい譜面を作成")))
     + row("書き出し", b("fZip", "zip") + b("fTwo", "tja と ogg"))
     + (list.length > 1 ? row("コース", list.map((x, i) => `<button class="b${i === course ? " on" : ""}" data-k="${i}">${esc(x.name)} ★${esc(x.level)}</button>`).join("")) : "")
-    + (room ? "" : row("ヘッダ", b("fInfo", "曲の情報") + b("fBpm", "BPM") + b("fMeter", "拍子") + b("fOff", "OFFSET")) + row("合作", b("fRoom", "ルームに入室"))));
-  $("card").classList.add("menu");
+    + (room ? "" : row("ヘッダ", b("fInfo", "曲の情報") + b("fBpm", "BPM") + b("fMeter", "拍子") + b("fOff", "OFFSET")) + row("合作", b("fRoom", "ルームに入室")))
+    + (canFull() ? row("画面", b("fFull", document.fullscreenElement ? "全画面をやめる" : "全画面")) : ""));
+  $("card").classList.add("menu"); if ($("fFull")) $("fFull").onclick = () => { $("sheet").hidden = true; full(); };
   const h = T.heads(doc), shut = f => () => { $("sheet").hidden = true; f(); };
   $("fZip").onclick = () => output(true); $("fTwo").onclick = () => output(false);
   $("card").querySelectorAll("[data-k]").forEach(b => { b.onclick = () => { if (room) seeCourse(+b.dataset.k); else open(text, +b.dataset.k, fname); $("sheet").hidden = true; }; });
@@ -912,7 +921,7 @@ const rows = () => room.people.map((n, i) => `<div class="p"><i style="backgroun
 function people() {
   if (room.state !== "join") remember(); if (room.state === "join" || room.state === "lobby") lobby();
   const on = room.state === "on"; if (room.off && !$("who").classList.contains("off")) toast("接続が切れました。入り直しています…"); $("who").classList.toggle("off", room.off); awake(); $("who").hidden = !on; $("app").classList.toggle("room", on); $("tList").innerHTML = rows();
-  const p = room.people; $("who").innerHTML = p.slice(0, 3).map(n => `<i style="background:${room.color(n)}">${esc([...n][0] || "")}</i>`).join("") + (p.length > 3 ? `<b>+${p.length - 3}</b>` : "");
+  const p = room.people; const k = p.length > 3 ? 2 : 3; $("who").innerHTML = p.slice(0, k).map(n => `<i style="background:${room.color(n)}">${esc([...n][0] || "")}</i>`).join("") + (p.length > k ? `<b>+${p.length - k}</b>` : "");
 }
 function talk() { const t = $("talk"); t.hidden = !t.hidden; if (!t.hidden) { $("who").classList.remove("new"); $("tLog").scrollTop = 1e9; } else $("tText").blur(); }
 function heard(who, s) {

@@ -181,7 +181,7 @@ export async function room(url = "ws://127.0.0.1:7499") {
   o.in = await go(); o.lobby = $("card").innerText.replace(/\n+/g, "|"); $("sheet").click(); o.hold = !$("sheet").hidden; await say("!hello"); o.chat = $("tLog").textContent;
   await say("!begin", 0); o.start = await till(() => neo.room.state === "on"); o.course = [neo.s.c.title, neo.s.c.course, neo.s.c.level]; o.song = await till(() => neo.s.peaks, 8000); o.track = neo.s.track; o.same = await same();
   await say("!edit"); o.edit = [neo.text().includes("2222000000000000"), await same()]; await say("!title"); o.title = [neo.s.c.title, await same()];
-  const v0 = neo.s.view; await drag(.9, .3); await wait(500); o.scroll = neo.s.view > v0; const b = neo.text(); await tap(.25); o.look = [neo.text() === b, $("toast").textContent]; o.keep = localStorage.getItem("neotja-web") === kept;
+  const v0 = neo.s.view; await drag(.7, .2); await wait(500); o.scroll = neo.s.view > v0; const b = neo.text(); await tap(.25); o.look = [neo.text() === b, $("toast").textContent]; o.keep = localStorage.getItem("neotja-web") === kept;
   btn("play"); await wait(300); await say("!many", 1600); o.many = [!!neo.s.playing, await same()]; await say("!bpm"); o.bpm = [!!neo.s.playing, neo.s.c.bars[1].sec, await same()]; btn("play");
   await say("!nostart"); await say("!undo"); o.broke = await same(); await say("!drift", 600); o.drift = await same();
   $("menu").click(); o.menu = $("card").innerText.replace(/\n+/g, "|"); $("sheet").click(); $("who").click(); o.talk = !$("talk").hidden; $("tOut").click(); o.out = $("card").innerText.replace(/\n+/g, "|"); $("sheet").click(); o.hold2 = !$("sheet").hidden;
@@ -249,7 +249,7 @@ export async function mcz() {
 export async function off() {
   const o = {}, A = await import("/audio.js"), real = CanvasRenderingContext2D.prototype.fillText; let words = [];
   neo.open("TITLE:t\nBPM:120\nCOURSE:Oni\nBALLOON:3\n#START\n1111,\n1111,\n7008,\n5008,\n1111,\n#END\n"); tab("play"); if (!neo.s.auto) btn("auto"); await wait(100);
-  const at = s => { words = []; const p = neo.s.playing; if (p) { p.pos = s; p.i = 1e9; } CanvasRenderingContext2D.prototype.fillText = function (t, x, y, ...r) { words.push([String(t), Math.round(x), Math.round(y)]); return real.call(this, t, x, y, ...r); }; try { neo.draw(); } finally { CanvasRenderingContext2D.prototype.fillText = real; } const L = neo.s.L, jx = L.px0 + 4 + 81 * L.ps; return [words.some(w => w[0] === "良"), (words.find(w => w[1] === Math.round(L.pl + 60)) || [""])[0], words.filter(w => /^(ド|ドン|カ|カッ)$/.test(w[0]) && w[1] < jx - 5).length]; };
+  const at = s => { words = []; const p = neo.s.playing; if (p) { p.pos = s; p.i = 1e9; } CanvasRenderingContext2D.prototype.fillText = function (t, x, y, ...r) { words.push([String(t), Math.round(x), Math.round(y)]); return real.call(this, t, x, y, ...r); }; try { neo.draw(); } finally { CanvasRenderingContext2D.prototype.fillText = real; } const L = neo.s.L, jx = L.px0 + 4 + 81 * L.ps; return [words.some(w => w[0] === "良"), (words.find(w => w[1] === Math.round(neo.s.playing ? L.el + 60 : L.pl + 25)) || [""])[0], words.filter(w => /^(ド|ドン|カ|カッ)$/.test(w[0]) && w[1] < jx - 5).length]; };
   btn("play"); await wait(80); o.on = at(1.05); btn("auto"); o.cut = at(1.06); o.through = at(2.1); o.balloon = at(4.03); o.roll = at(6.5); btn("auto"); o.again = at(8.05); o.more = at(8.55); btn("play"); o.stopOn = at(0).slice(0, 2);
   btn("auto"); o.stopOff = at(0).slice(0, 2); btn("play"); await wait(80); o.startOff = at(1.55); btn("play"); btn("auto"); return o;
 }

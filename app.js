@@ -392,7 +392,8 @@ function drawPlay() {
     let a = 0, b = c.combo.length; while (a < b) { const m = (a + b) >> 1; if (c.combo[m] <= s) a = m + 1; else b = m; }
     const t = auto && a && !missed(c.combo[a - 1]) ? s - c.combo[a - 1] : 9; if (t < .4) { const u = t / .4, y = my - 62 * ps - 26 * ps * (1 - (1 - u) ** 2); g.globalAlpha = Math.min(1, (1 - u) / .4); g.font = `800 ${44 * ps}px ${FONT}`; g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round"; g.lineWidth = 9 * ps; g.strokeStyle = "#14161b"; g.strokeText("良", jx, y); g.fillStyle = "#ffe95c"; g.fillText("良", jx, y); g.globalAlpha = 1; }
   }
-  { const q = auto && N.now(offs.length ? c.notes.filter(n => !missed(n.sec)) : c.notes, s), room = py - topH - 4; if (q) { g.globalAlpha = q.a; if (q.balloon) N.bubble(g, jx + 24 * ps, py + 2 * ps, Math.min(room, 100 * ps), q.count, FONT); else N.fan(g, jx, py + 4 * ps, Math.min(room, 128 * ps), q.count, FONT); g.globalAlpha = 1; } }
+  // 打数は「良」の右
+  { const q = auto && N.now(offs.length ? c.notes.filter(n => !missed(n.sec)) : c.notes, s), room = py - topH - 4; if (q) { g.globalAlpha = q.a; if (q.balloon) N.bubble(g, jx + 112 * ps, py + 2 * ps, Math.min(room, 100 * ps), q.count, FONT); else N.fan(g, jx + 150 * ps, py + 4 * ps, Math.min(room, 128 * ps), q.count, FONT); g.globalAlpha = 1; } }
   // 太鼓。叩いた所が光る(大は左右とも)。右手から交互
   box(0, py - 3, px0, 3, "#000"); box(0, py, px0, ph + pf, "#1c1e24"); box(px0, py, 4, ph + pf, "#000");
   const cx = pl + 60, cy = py + (ph + pf) / 2, q = Math.min(54, (ph + pf) / 2 - 6), lit = {}, H = c.hits;
@@ -405,7 +406,8 @@ function drawPlay() {
   const line = (t, x, y, size, col, al, max) => { if (!t) return 0; g.font = `700 ${size}px ${FONT}`; const w = g.measureText(t).width, k = Math.min(1, max / w); text(t, x, y, size * k, col, al, 700); return w * k; };
   const gap = py - 3 - topH, R = W - L.pr - 4, room = W - pl - L.pr, ty = topH + gap * (c.subtitle ? .34 : .5);
   line(c.course + (c.level ? ` ★${c.level}` : ""), pl + 4, topH + gap * .5, 17, "#fff", "left", room * .26);
-  line(c.title, R, ty, 19, "#fff", "right", room * .68); line(c.subtitle, R, topH + gap * .76, 12.5, C.dim, "right", room * .68);
+  const tw = Math.min(room * .68, R - jx - 272 * ps);     // 打数の右端まで
+  line(c.title, R, ty, 19, "#fff", "right", tw); line(c.subtitle, R, topH + gap * .76, 12.5, C.dim, "right", tw);
   const ly = lyrics(); let now = null; for (const x of ly) if (x.sec <= s + 1e-6) now = x;
   if (now) line(now.value, W / 2, (py + ph + pf + 3 + L.keyY) / 2, 26, "#fff", "center", room);
   let lo = 0, hi = c.combo.length; while (lo < hi) { const m = (lo + hi) >> 1; if (past(c.combo[m])) lo = m + 1; else hi = m; }

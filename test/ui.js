@@ -12,6 +12,7 @@ const press = el => el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: 
 export const tab = m => press(document.querySelector(`#tabs [data-m=${m}]`));
 export const br = t => press(document.querySelector(`[data-t=${t}]`)), btn = id => press($(id));
 const key = s => [...s].forEach(k => press(document.querySelector(`#pad [data-n="${k === "<" ? "back" : k}"]`)));
+const step = d => { const b = $("ask").querySelector(`[data-d="${d}"]`); press(b); b.dispatchEvent(new PointerEvent("pointerup", { bubbles: true })); };
 export const body = () => neo.text().split("#START\n")[1].split("#END")[0].replace(/\n/g, "");
 export const bal = () => neo.text().match(/BALLOON:.*/)?.[0];
 
@@ -23,7 +24,7 @@ export async function notes() {
   btn("undo"); o.undo = body(); btn("redo"); o.redo = body();
   br("b"); await tap(1.5); o.balloon = [body(), bal()]; br("d"); await tap(1.4375); o.before = body();
   ev("pointerdown", cv, X(1.5), my()); await wait(520); ev("pointerup", cv, X(1.5), my()); o.ask = !$("ask").hidden;
-  key("12"); $("ask").querySelector("[data-d='1']").click(); $("ask").querySelector(".pri").click(); await wait(30); o.count = bal();
+  key("12"); step(1); $("ask").querySelector(".pri").click(); await wait(30); o.count = bal();
   br("d"); await tap(2.125); br("r"); await tap(2); o.shortRoll = body(); br("d"); await tap(2.3125); br("R"); await tap(2.25); o.refused = body();
   await tap(.25); o.bigger = body(); br("del"); await tap(.4); o.delRoll = body();
   const b = body(); await drag(.6, .2); await wait(600); o.scroll = [body() === b, neo.s.view];
@@ -64,7 +65,7 @@ export async function cmds() {
   await chip("MEASURE"); await say("4", "4"); o.back = [full(), neo.s.c.notes.map(n => n.sec).join()];
   pen("BPMCHANGE"); pen("BPMCHANGE"); await say("170.25"); o.entry3 = full(); btn("undo"); await tap(1, mid); o.bpm = [full(), $("cmds").querySelector("[data-c=BPMCHANGE]").innerText]; btn("undo"); o.undo = full();
   // ☰ の BPM・OFFSET は、やめたら戻る
-  const h = k => neo.text().match(new RegExp(k + ":.*"))[0]; $("menu").click(); $("fOff").click(); $("ask").querySelector("[data-d='-1']").click(); o.offLive = h("OFFSET"); $("ask").querySelector("[data-x]").click(); o.offBack = h("OFFSET");
+  const h = k => neo.text().match(new RegExp(k + ":.*"))[0]; $("menu").click(); $("fOff").click(); step(-1); o.offLive = h("OFFSET"); $("ask").querySelector("[data-x]").click(); o.offBack = h("OFFSET");
   $("menu").click(); $("fBpm").click(); await say("150"); o.bpmHead = h("BPM"); const u = neo.s.undo; btn("undo"); o.bpmUndo = [h("BPM"), u - neo.s.undo];
   $("menu").click(); $("fInfo").click(); $("iT").value = "あ"; $("iL").value = "8"; $("yes").click(); o.info = [h("TITLE"), h("LEVEL"), h("COURSE")];
   return o;

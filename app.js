@@ -676,7 +676,12 @@ function ask(v, f, o = {}) {
   const get = () => fix(raw()), bad = () => { const l = box ? [box] : cells; l.forEach(i => i.classList.add("bad")); setTimeout(() => l.forEach(i => i.classList.remove("bad")), 600); };
   const live = () => { show(); const x = get(); if (o.live && x != null) o.live(x); };
   const ok = () => { if (!o.live && !o.always && raw() === String(v)) return closeAsk(); const x = get(); if (x == null) return bad(); onCancel = null; closeAsk(); if (o.live || String(x) !== String(v) || o.always) f(x); };
-  el.querySelectorAll("[data-d]").forEach(b => { b.onclick = () => { const x = get(); if (x == null) return bad(); const n = fix(num(+x + b.dataset.d * o.step)); if (n != null) { vals[0] = String(n); fresh = true; live(); } }; });
+  // ± は触れた瞬間に効く(click だと、指が少しずれただけで無視される)。押し続けると続けて変わる
+  el.querySelectorAll("[data-d]").forEach(b => {
+    let h = 0; const once = () => { const x = get(); if (x == null) return bad(); const n = fix(num(+x + b.dataset.d * o.step)); if (n != null) { vals[0] = String(n); fresh = true; live(); } };
+    const more = () => { if (!b.isConnected || el.hidden) return; once(); h = setTimeout(more, 70); }, end = () => clearTimeout(h);
+    b.onpointerdown = e => { e.preventDefault(); end(); once(); h = setTimeout(more, 400); }; b.onpointerup = b.onpointercancel = b.onpointerleave = end;
+  });
   if (o.sign) el.querySelector("[data-s]").onclick = () => { vals[0] = vals[0][0] === "-" ? vals[0].slice(1) : "-" + vals[0]; live(); };
   el.querySelector("[data-x]").onclick = closeAsk; el.querySelector(".pri").onclick = ok;
   if (box) { box.onkeydown = e => { e.stopPropagation(); if (e.key === "Enter" && !e.isComposing) ok(); }; return box.focus(); }

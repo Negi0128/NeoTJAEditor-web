@@ -45,15 +45,17 @@ export function parse(text, index = 0) {
   if (!c) return null;
   const lines = text.split(/\r?\n/);
   const measures = [];
-  let notes = "", marks = [];
+  let notes = "", marks = [], br = [];
+  // br: 何文字目で行を変えて書いてあったか。字数が変わらない限り、書き出すときも同じ所で折る
   const close = open => {
-    measures.push({ notes, marks, n0: Math.max(1, notes.length), open });
-    notes = ""; marks = [];
+    const m = { notes, marks, n0: Math.max(1, notes.length), open }; if (br.length) m.br = [notes.length, br];
+    measures.push(m); notes = ""; marks = []; br = [];
   };
   for (const raw of lines.slice(c.start + 1, c.end)) {
     const l = raw.trim();
     if (l === "" || l[0] === "#" || l.startsWith("//")) { marks.push({ i: notes.length, raw: l }); continue; }
     const cut = l.indexOf("//");
+    if (notes && !(marks.length && marks[marks.length - 1].i === notes.length)) br.push(notes.length);
     for (const ch of cut < 0 ? l : l.slice(0, cut)) {
       if (ch === ",") close(false);
       else if (/\S/.test(ch)) notes += ch;
@@ -69,10 +71,12 @@ export function build(doc) {
   const out = doc.pre.slice();
   for (const m of doc.measures) {
     let at = 0;
+    const br = m.br && m.br[0] === m.notes.length ? m.br[1] : [], fold = to => { for (const b of br) if (b > at && b < to) { out.push(m.notes.slice(at, b)); at = b; } };
     for (const k of m.marks) {
-      if (k.i > at) { out.push(m.notes.slice(at, k.i)); at = k.i; }
+      if (k.i > at) { fold(k.i); out.push(m.notes.slice(at, k.i)); at = k.i; }
       out.push(k.raw);
     }
+    fold(m.notes.length);
     out.push(m.notes.slice(at) + (m.open ? "" : ","));
   }
   return out.concat(doc.tail, doc.post).join("\n");
@@ -236,7 +240,7 @@ function solid(doc, c, bi) {
   for (let k = c.written; k <= bi; k++) { ms.push({ notes: "0", marks, n0: 1, open: false }); marks = []; }
   return { doc: { ...doc, measures: ms, tail: [] }, mi: ms.length - 1 };
 }
-function setBalloons(doc, list) {
+export function setBalloons(doc, list) {
   const pre = doc.pre.slice(), key = heads(doc).BALLOONNOR ? "BALLOONNOR" : "BALLOON", at = new RegExp(`^${key}:`, "i");
   let from = pre.length - 1;
   for (let i = pre.length - 2; i >= 0 && !/^#END\b/i.test(bare(pre[i])); i--) {

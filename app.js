@@ -22,7 +22,7 @@ const GRIDS = [4, 8, 12, 16, 20, 24, 32, 40, 48, 64, 96, 192];
 const RATES = [1, .75, .5, .25];
 const BRUSH = ["d", "k", "D", "K", "r", "R", "b", "del"];
 // 命令編集: パレットの札 [命令, 上の字, 下の字]。値のあるものは下に今の値
-const CMDS = [["SCROLL", "SCROLL"], ["BPMCHANGE", "BPM<br>CHANGE"], ["MEASURE", "MEASURE"], ["GOGO", "GOGO", "START/END"],
+const CMDS = [["SCROLL", "SCROLL"], ["BPMCHANGE", "BPM<br>CHANGE"], ["MEASURE", "MEASURE"], ["GOGO", "GOGO", "START/<wbr>END"],
   ["BARLINE", "BARLINE", "ON/OFF"], ["LYRIC", "LYRIC"], ["del", ""]];
 const ROWS = [["BPM", 27, "BPMCHANGE"], ["拍子", 27, "MEASURE"], ["", 55], ["SCROLL", 28, "SCROLL"], ["GOGO", 26, "GOGO"], ["小節線", 26, "BARLINE"], ["LYRIC", 28, "LYRIC"]];
 const FONT = '"Hiragino Sans","Yu Gothic UI",Meiryo,system-ui,sans-serif';

@@ -10,6 +10,7 @@ import * as M from "./malody.js";
 import * as S from "./share.js";
 import * as Q from "./tools.js";
 import { chart } from "./image.js";
+import { colors } from "./color.js";
 import { apply, transform, History } from "./ot.js";
 
 const $ = id => document.getElementById(id);
@@ -571,7 +572,7 @@ down("auto", () => setAuto(!auto)); down("sel", () => setSel(!selOn));
 down("eCopy", copy); down("eCut", () => { if (copy()) drop2(); }); down("ePaste", paste); down("eDel", drop2);
 down("eNone", () => { if (sel.size) sel.clear(); else for (const z of things()) sel.add(keyOf(z)); buttons(); wake(); });
 down("eFlip", () => { const l = chosen(); if (l.length) commit(Q.flip(doc, l)); }); $("eSpeed").onclick = speed;
-$("eBar").onclick = () => { const p = $("pop"), was = !p.hidden && p.dataset.bar; pop("up", [["dup", "複製"], ["ins", "挿入"], ["del", "削除"]], "", barOp); if (was) p.hidden = true; else { p.hidden = false; p.dataset.bar = 1; } wake(); };
+$("eBar").onclick = () => { const p = $("pop"), was = !p.hidden && p.dataset.bar; pop("up", [["dup", "小節を複製"], ["ins", "空の小節を挿入"], ["del", "小節を削除"]], "", barOp); if (was) p.hidden = true; else { p.hidden = false; p.dataset.bar = 1; } wake(); };
 new MutationObserver(() => { if ($("pop").hidden && $("pop").dataset.bar) { delete $("pop").dataset.bar; wake(); } }).observe($("pop"), { attributes: true, attributeFilter: ["hidden"] });
 // 小節の操作が効く範囲。選んだものがあれば、それがかかる小節ぜんぶ。無ければ赤い線のある小節
 function reachBars() {
@@ -808,7 +809,7 @@ $("menu").onclick = () => {
   const row = (name, html) => `<section><h3>${name}</h3><div>${html}</div></section>`, b = (id, name) => `<button class="b" id="${id}">${name}</button>`;
   sheet(`<header><h2>${esc(c.title || "無題")}</h2>${room ? "" : `<button id="fHome">タイトルに戻る</button>`}<button id="fHelp">ヘルプ</button></header>`
     + (room ? "" : row("ファイル", `<label class="b">開く<input type="file" id="fOpen" multiple></label>` + b("fNew", "新しい譜面を作成") + (others().length ? b("fLast", "最近の譜面") : "")))
-    + (room ? "" : row("TJA", b("fText", "直接編集") + b("fTidy", "校正")))
+    + (room ? "" : row("TJA", b("fText", "直接編集") + b("fTidy", "TJA校正")))
     + row("保存", b("fZip", "zip") + b("fTwo", "tja と ogg") + b("fImg", "譜面画像"))
     + (list.length > 1 || !room ? row("コース", list.map((x, i) => `<button class="b${i === course ? " on" : ""}" data-k="${i}">${esc(x.name)} ★${esc(x.level)}</button>`).join("") + (room || !spare(list).length ? "" : b("fAdd", "追加"))) : "")
     + (room ? "" : row("ヘッダ", b("fInfo", "曲の情報") + b("fBpm", "BPM") + b("fMeter", "拍子") + b("fOff", "OFFSET")) + row("合作", b("fRoom", "ルームに入室")))
@@ -872,20 +873,45 @@ function tidy() {
 }
 function write() {
   const t = $("wT"), text = T.build(doc), mi = c.bars[at((aim ?? view) + 1e-6).bi].mi, head = T.build({ ...doc, measures: mi < 0 ? doc.measures : doc.measures.slice(0, mi), tail: [], post: [] });
-  t.value = text; $("wS").textContent = ""; $("write").hidden = false; fitWrite(); const p = Math.min(text.length, head.length + 1); t.setSelectionRange(p, p); t.scrollTop = Math.max(0, (head.split("\n").length - 2) * 24); t.scrollLeft = 0;
+  t.value = text; $("wS").textContent = ""; $("write").hidden = false; fitWrite(); ink(); const p = Math.min(text.length, head.length + 1); t.setSelectionRange(p, p); $("wB").scrollTop = Math.max(0, (head.split("\n").length - 2) * 24); $("wB").scrollLeft = 0; brushUp();
 }
+/* 色は、透明にした入力欄の上に、見えている行だけを重ねて描く。送るのは外側の枠なので、字と色が離れない */
+const LH = 24, PAD = 6; let inkOf = null, inkN = 0, inkL = [], shownAt = "", chW = 0, wideW = 0;
+const spanOf = s => { let n = 0; for (let i = 0; i < s.length; i++) n += s[i] === "\t" ? chW * 8 : s.charCodeAt(i) > 255 ? wideW : chW; return n; };
+function ink() {
+  const t = $("wT"), x = document.createElement("canvas").getContext("2d");
+  if (!chW) {
+    x.font = "16px ui-monospace,Menlo,Consolas,monospace"; chW = x.measureText("0000000000").width / 10; wideW = Math.max(16, x.measureText("あ").width);
+    // iPhone の入力欄は、内側に消せない余白を持つことがある。ちょうどの幅で折り返すかで見分ける
+    const p = t.cloneNode(); p.removeAttribute("id"); p.wrap = "soft"; p.value = "0000000000"; p.style.cssText = `position:absolute;visibility:hidden;box-sizing:border-box;width:${Math.ceil(chW * 10) + 2}px;height:10px;padding:0;border:0;overflow:hidden;white-space:pre-wrap;word-break:break-all;font:16px/24px ui-monospace,Menlo,Consolas,monospace`;
+    $("wP").append(p); $("wC").style.setProperty("--in", p.scrollHeight > 30 ? "3px" : "0px"); p.remove();
+  }
+  inkL = t.value.split("\n"); inkN = inkL.length; inkOf = colors(inkL); shownAt = ""; let w = 0; for (const s of inkL) if (s.length * wideW > w) w = Math.max(w, spanOf(s));
+  $("wP").style.width = Math.ceil(w + 80) + "px"; $("wP").style.height = inkN * LH + PAD + 40 + "px"; t.scrollTop = t.scrollLeft = 0; brushUp();
+}
+function brushUp() {
+  if (!inkOf || $("write").hidden) return; const b = $("wB"), n = Math.ceil(b.clientHeight / LH), top = Math.floor(b.scrollTop / LH), a = Math.max(0, Math.floor((top - n) / 10) * 10), z = Math.min(inkN, a + n * 3 + 20), k = a + "/" + z; if (k === shownAt) return; shownAt = k;
+  let h = ""; for (let i = a; i < z; i++) h += inkOf(i) + "\n"; $("wC").innerHTML = h; $("wC").style.top = PAD + a * LH + "px";
+}
+// 打っている所が見えるように送る
+function caret() {
+  const t = $("wT"), b = $("wB"), s = t.value.slice(0, t.selectionEnd), i = s.lastIndexOf("\n") + 1, y = PAD + (s.split("\n").length - 1) * LH, x = spanOf(s.slice(i)) + 10;
+  if (y < b.scrollTop) b.scrollTop = y - PAD; else if (y + LH + 8 > b.scrollTop + b.clientHeight) b.scrollTop = y + LH + 8 - b.clientHeight;
+  if (x < b.scrollLeft + 20) b.scrollLeft = Math.max(0, x - 60); else if (x + 40 > b.scrollLeft + b.clientWidth) b.scrollLeft = x + 60 - b.clientWidth;
+}
+$("wB").addEventListener("scroll", brushUp, { passive: true }); $("wT").addEventListener("scroll", () => { $("wT").scrollTop = $("wT").scrollLeft = 0; });
 const shutWrite = () => { $("wT").blur(); $("write").hidden = true; scrollTo(0, 0); };
 // キーボードに隠れない分だけの高さにする
-function fitWrite() { if ($("write").hidden) return; const s = $("write").style; s.top = (eye ? eye.offsetTop : 0) + "px"; s.height = eye ? eye.height + "px" : "100%"; }
+function fitWrite() { if ($("write").hidden) return; const s = $("write").style, was = s.height; s.top = (eye ? eye.offsetTop : 0) + "px"; s.height = eye ? eye.height + "px" : "100%"; brushUp(); if (was !== s.height && document.activeElement === $("wT")) caret(); }
 if (eye) for (const n of ["resize", "scroll"]) eye.addEventListener(n, fitWrite);
 $("wT").addEventListener("keydown", e => e.stopPropagation()); $("wX").onclick = shutWrite;
 const typedText = () => $("wT").value.replace(/\r\n?/g, "\n").replace(/^([ \t]*)＃/gm, "$1#").replace(/^(SUBTITLE:)\s*[—–]/gim, "$1--");     // iPhone のキーボードは -- を1本の長い線に、# を全角に変えることがある
 $("wTidy").onclick = () => {
   const t = $("wT"), a = typedText(); if (!T.courses(a).length) { $("wS").textContent = "#START がありません"; return; }
-  const b = Q.tidy(a), n = s => s.split("\n").length, y = t.scrollTop; $("wS").textContent = b === null ? "鳴り方が変わってしまうので、整えませんでした" : b === a ? "整える所はありませんでした" : `整えました（${n(a)}行 → ${n(b)}行）`;
-  if (b !== null && b !== a) { t.value = b; t.setSelectionRange(0, 0); t.scrollTop = y; }
+  const b = Q.tidy(a), n = s => s.split("\n").length, y = $("wB").scrollTop; $("wS").textContent = b === null ? "鳴り方が変わってしまうので、整えませんでした" : b === a ? "整える所はありませんでした" : `整えました（${n(a)}行 → ${n(b)}行）`;
+  if (b !== null && b !== a) { t.value = b; t.setSelectionRange(0, 0); ink(); $("wB").scrollTop = y; brushUp(); }
 };
-$("wT").addEventListener("input", () => { $("wS").textContent = ""; });
+$("wT").addEventListener("input", () => { $("wS").textContent = ""; ink(); caret(); });
 $("wOk").onclick = () => {
   const s = typedText(), l = T.courses(s); if (!l.length) { $("wS").textContent = "#START がありません"; return; }
   const was = T.courses(T.build(doc))[course], same = l.findIndex(x => was && x.name === was.name), k = l[course] && was && l[course].name === was.name ? course : same >= 0 ? same : Math.min(course, l.length - 1);

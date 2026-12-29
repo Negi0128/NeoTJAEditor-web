@@ -56,7 +56,30 @@ function go(w, jump) { coast = false; aim = wOf(snapW(w)); if (jump) view = aim;
 function commit(d) { if (room) return room.ot ? share(d) : use(doc); undo.push(doc); if (undo.length > 300) undo.shift(); redo = []; use(d); }
 function use(d) { doc = d; if (!room) course = d.pre.filter(l => /^\s*#START\b/i.test(l)).length - 1; c = T.compile(doc, at(view).bi + 40); keep(); buttons(); wake(); }
 let keepT = 0;
-function flush() { if (!keepT) return; clearTimeout(keepT); keepT = 0; try { localStorage.setItem("neotja-web", JSON.stringify({ text: T.build(doc), course, name: fname })); } catch (_) { } }
+// 端末に残すのは、今の譜面と、その前に触っていた譜面で合わせて LAST 曲。cur は今の譜面の印で、音源も同じ印で残す
+const LAST = 3; let cur = "now", raw = false;            // raw: 見本を開いただけで、まだ触っていない
+const mint = () => Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36), untouched = () => raw && !undo.length && !redo.length;
+const snap = () => ({ id: cur, text: T.build(doc), course, name: fname, at: Date.now() });
+function flush() { if (!keepT) return; clearTimeout(keepT); keepT = 0; if (untouched()) return; try { localStorage.setItem("neotja-web", JSON.stringify(snap())); } catch (_) { } }
+const others = () => { try { const q = JSON.parse(localStorage.getItem("neotja-web-past")); return Array.isArray(q) ? q.filter(x => x && typeof x.text === "string" && x.id && x.id !== cur) : []; } catch (_) { return []; } };
+// 今の譜面を「前の譜面」へ移す。あふれた古いものは音源ごと消す。to: これから開く、前の譜面
+function shelve(to) {
+  const was = others(), list = [...(untouched() ? [] : [snap()]), ...was].filter(x => !to || x.id !== to.id), all = [...list]; list.length = Math.min(list.length, LAST - 1);
+  for (; ;) try { localStorage.setItem("neotja-web-past", JSON.stringify(list)); break; } catch (_) { if (!list.length) break; list.pop(); if (!list.length) toast("空きが足りず、前の譜面を端末に残せませんでした"); }
+  for (const x of all) if (!list.includes(x)) K.del(x.id).catch(() => { });
+}
+function resume(x) {
+  if (playing) stop(); flush(); if (!T.parse(x.text, x.course)) return toast("この譜面は開けませんでした"); shelve(x); cur = x.id; raw = false; songNo++; A.track.bytes = A.track.buf = A.track.peaks = null;
+  open(x.text, x.course, x.name, true); flush(); restore();
+}
+// 続きを選ぶ窓
+function recent() {
+  const now = untouched() ? [] : [snap()], list = [...now, ...others()], d = t => { const q = new Date(t); return t ? `${q.getMonth() + 1}/${q.getDate()} ${q.getHours()}:${String(q.getMinutes()).padStart(2, "0")}` : ""; };
+  let when = 0; try { when = JSON.parse(localStorage.getItem("neotja-web")).at; } catch (_) { }
+  sheet(`<h2>最近の譜面</h2><div id="last">${list.map((x, i) => { const q = T.courses(x.text)[x.course] || {}; return `<button class="b" data-l="${i}"><span>${esc((x.text.match(/^TITLE:(.*)$/m) || [])[1]?.trim() || "無題")}</span><small>${esc(q.name || "")} ★${esc(q.level || "")}</small><small>${d(now[0] === x ? when : x.at)}</small></button>`; }).join("")}</div><button class="b" id="no">やめる</button>`);
+  $("no").onclick = () => { $("sheet").hidden = true; };
+  $("card").querySelectorAll("[data-l]").forEach(b => { b.onclick = () => { const x = list[+b.dataset.l]; $("sheet").hidden = true; if (x === now[0]) $("home").hidden = true; else resume(x); }; });
+}
 function keep() { if (room) return; clearTimeout(keepT); keepT = setTimeout(flush, 400); }
 // 別のアプリへ移った後は続きが動かないことがあるので、離れる時に書く
 addEventListener("pagehide", flush); document.addEventListener("visibilitychange", () => { if (document.hidden) flush(); });
@@ -666,7 +689,7 @@ const lift = e => {
 };
 cv.addEventListener("pointerup", lift); cv.addEventListener("pointercancel", lift);
 for (const n of ["gesturestart", "contextmenu", "dblclick"]) document.addEventListener(n, e => e.preventDefault());
-document.addEventListener("touchmove", e => { if (!e.target.closest("#card,#talk,#write")) e.preventDefault(); }, { passive: false });
+document.addEventListener("touchmove", e => { if (!e.target.closest("#card,#talk,#write,#help")) e.preventDefault(); }, { passive: false });
 // 音の口は、指が離れた所でも起こす(iPhone は pointerdown だけだと起きない版がある)
 for (const n of ["touchend", "click"]) document.addEventListener(n, () => A.wake(), { passive: true });
 
@@ -763,9 +786,10 @@ function toast(s) { $("toast").textContent = s; $("toast").classList.add("on"); 
 const store = (k, v) => { try { localStorage.setItem("neotja-web-" + k, v); } catch (_) { } };
 
 let course = 0, fname = "";         // fname: 開いた譜面のファイル名(拡張子なし)
-function open(text, k = 0, name = "") {
+// same: 今の譜面のまま(難易度の切り替えなど)。そうでなければ、今の譜面は「前の譜面」になる
+function open(text, k = 0, name = "", same = false) {
   const d = T.parse(text, k); if (!d) { toast("#START が見つかりません"); return false; }
-  closeAsk(); if (playing) stop(); course = k; fname = name; undo = []; redo = []; sel.clear(); doc = d; c = T.compile(doc, 40); view = 0; aim = null; val.BPMCHANGE = num(c.bpm0); buttons(); keep(); wake(); $("home").hidden = true; return true;
+  closeAsk(); if (playing) stop(); if (!same && doc && (untouched() || T.build(doc) !== T.build(d))) { shelve(); cur = mint(); raw = false; } course = k; fname = name; undo = []; redo = []; sel.clear(); doc = d; c = T.compile(doc, 40); view = 0; aim = null; val.BPMCHANGE = num(c.bpm0); buttons(); keep(); wake(); $("home").hidden = true; return true;
 }
 const esc = s => s.replace(/[&<>"]/g, x => `&#${x.charCodeAt(0)};`);
 function sheet(html, up) { upright($("sheet"), up); $("card").className = ""; $("card").dataset.hold = ""; $("card").innerHTML = html; $("sheet").hidden = false; roll(); }
@@ -782,8 +806,8 @@ $("menu").onclick = () => {
   if (playing) stop();
   const text = T.build(doc), list = T.courses(text);
   const row = (name, html) => `<section><h3>${name}</h3><div>${html}</div></section>`, b = (id, name) => `<button class="b" id="${id}">${name}</button>`;
-  sheet(`<h2>${esc(c.title || "無題")}</h2>`
-    + (room ? "" : row("ファイル", `<label class="b">開く<input type="file" id="fOpen" multiple></label>` + b("fNew", "新しい譜面を作成")))
+  sheet(`<header><h2>${esc(c.title || "無題")}</h2><button id="fHelp">ヘルプ</button></header>`
+    + (room ? "" : row("ファイル", `<label class="b">開く<input type="file" id="fOpen" multiple></label>` + b("fNew", "新しい譜面を作成") + (others().length ? b("fLast", "最近の譜面") : "")))
     + (room ? "" : row("TJA", b("fText", "直接編集") + b("fTidy", "校正")))
     + row("保存", b("fZip", "zip") + b("fTwo", "tja と ogg") + b("fImg", "譜面画像"))
     + (list.length > 1 || !room ? row("コース", list.map((x, i) => `<button class="b${i === course ? " on" : ""}" data-k="${i}">${esc(x.name)} ★${esc(x.level)}</button>`).join("") + (room || !spare(list).length ? "" : b("fAdd", "追加"))) : "")
@@ -792,8 +816,8 @@ $("menu").onclick = () => {
   $("card").classList.add("menu"); if ($("fFull")) $("fFull").onclick = () => { $("sheet").hidden = true; full(); };
   const h = T.heads(doc), shut = f => () => { $("sheet").hidden = true; f(); };
   $("fZip").onclick = () => output(true); $("fTwo").onclick = () => output(false);
-  $("card").querySelectorAll("[data-k]").forEach(b => { b.onclick = () => { if (room) seeCourse(+b.dataset.k); else open(text, +b.dataset.k, fname); $("sheet").hidden = true; }; });
-  $("fImg").onclick = picture;
+  $("card").querySelectorAll("[data-k]").forEach(b => { b.onclick = () => { if (room) seeCourse(+b.dataset.k); else open(text, +b.dataset.k, fname, true); $("sheet").hidden = true; }; });
+  $("fImg").onclick = picture; $("fHelp").onclick = shut(guide);
   if (room) return;
   $("fText").onclick = shut(write); $("fTidy").onclick = shut(tidy); if ($("fAdd")) $("fAdd").onclick = () => another(text, list);
   $("fRoom").onclick = () => enter();
@@ -812,9 +836,22 @@ $("menu").onclick = () => {
       if (d !== doc) commit(d); });
   };
   $("fOpen").onchange = e => files([...e.target.files]);
-  $("fNew").onclick = fresh;
+  $("fNew").onclick = fresh; if ($("fLast")) $("fLast").onclick = recent;
 };
 const spare = list => COURSES.filter(([, n]) => !list.some(x => x.name === n));
+/* ---- ヘルプ。開いた所と、読んでいた所は、閉じるまで残す ---- */
+let leaf = 0;
+async function guide() {
+  let H; try { H = (await import("./help.js")).HELP; } catch (_) { return toast("ヘルプを読み込めませんでした"); }
+  const all = H.flatMap(x => x[1]), show = i => {
+    leaf = i; const body = $("hBody"); $("hList").querySelectorAll("button").forEach((b, n) => { b.classList.toggle("on", n === i); if (n === i) b.scrollIntoView({ block: "nearest" }); });
+    body.innerHTML = `<h2>${all[i][0]}</h2>${all[i][1]}<div class="two"><button class="b" data-g="${i - 1}"${i ? "" : " disabled"}>${i ? "← " + all[i - 1][0] : ""}</button><button class="b" data-g="${i + 1}"${i < all.length - 1 ? "" : " disabled"}>${i < all.length - 1 ? all[i + 1][0] + " →" : ""}</button></div>`;
+    body.scrollTop = 0; body.querySelectorAll("[data-g]").forEach(b => { b.onclick = () => show(+b.dataset.g); });
+  };
+  let n = 0; $("hList").innerHTML = H.map(([t, l]) => `<h3>${t}</h3>` + l.map(x => `<button data-i="${n++}">${x[0]}</button>`).join("")).join("");
+  $("hList").querySelectorAll("button").forEach(b => { b.onclick = () => show(+b.dataset.i); }); $("help").hidden = false; show(leaf);
+}
+$("hX").onclick = () => { $("help").hidden = true; };
 /* ---- 難易度の追加 ---- */
 function another(text, list) {
   const free = spare(list).reverse(), more = { scroll: false, gogo: false, bar: false };       // 難しい方から
@@ -826,7 +863,7 @@ function another(text, list) {
   $("card").classList.add("new"); $("iF").onchange = () => { $("iM").hidden = +$("iF").value < 0; };
   $("iM").querySelectorAll("[data-m]").forEach(b => { b.onclick = () => { b.classList.toggle("on", more[b.dataset.m] = !more[b.dataset.m]); }; });
   $("no").onclick = () => { $("sheet").hidden = true; };
-  $("yes").onclick = () => { $("sheet").hidden = true; open(Q.addCourse(text, $("iC").value, $("iL").value, +$("iF").value, more), list.length, fname); };
+  $("yes").onclick = () => { $("sheet").hidden = true; open(Q.addCourse(text, $("iC").value, $("iL").value, +$("iF").value, more), list.length, fname, true); };
 }
 /* ---- TJA校正・直接編集 ---- */
 function tidy() {
@@ -872,7 +909,7 @@ function fresh() {
     ${f("TITLE", "iT")}${f("SUBTITLE", "iS")}
     <div class="two"><label class="f"><span>COURSE</span><select id="iC">${COURSES.map(([v, n]) => `<option value="${v}"${v === "Oni" ? " selected" : ""}>${n}</option>`).join("")}</select></label>${f("LEVEL", "iL", 10, ' inputmode="numeric"')}
     ${f("BPM", "iB", 160, ' inputmode="decimal"')}${f("OFFSET", "iO", 0)}</div>
-    <div class="two"><button class="b" id="no">やめる</button><button class="b" id="yes">今の譜面を消して作る</button></div>`, true);
+    <div class="two"><button class="b" id="no">やめる</button><button class="b" id="yes">作成</button></div>`, true);
   $("card").classList.add("new");
   const say = t => { $("nPick").firstElementChild.textContent = t; }, put = (id, v) => { const e = $(id); if (e.value === e.defaultValue) e.value = e.defaultValue = v; };   // 自分で打った欄は変えない
   $("no").onclick = () => { job++; $("sheet").hidden = true; };
@@ -923,7 +960,7 @@ function output(asZip, back = () => { $("sheet").hidden = true; }) {
   sheet(note.map(t => `<p>${esc(t)}</p>`).join("") + files.map((f, i) => `<button class="b pri" data-f="${i}">${esc(f.name)}</button>`).join("") + `<button class="b" id="no">閉じる</button>`);
   $("card").querySelectorAll("[data-f]").forEach(b => { b.onclick = () => hand([files[b.dataset.f]]); }); $("no").onclick = back; if (room && room.state === "off") $("card").dataset.hold = "1";
 }
-const drop = () => { songNo++; A.track.bytes = A.track.buf = A.track.peaks = null; K.del().catch(() => { }); };
+const drop = () => { songNo++; A.track.bytes = A.track.buf = A.track.peaks = null; K.del(cur).catch(() => { }); };
 let songNo = 0;
 const isTja = f => /\.tja$/i.test(f.name), isMc = f => /\.mc$/i.test(f.name), isSnd = f => /^audio\//.test(f.type) || /\.(ogg|mp3|wav|m4a|aac|flac|opus)$/i.test(f.name), last = s => s.split(/[\\/]/).pop();
 async function files(list) {
@@ -978,12 +1015,12 @@ async function sound(src, name) {
   try { const b = src.arrayBuffer ? await src.arrayBuffer() : src; if (no !== songNo || !await A.load(b, name)) return; }
   catch (_) { if (no === songNo) { drop(); toast("この音源は読めませんでした"); return false; } return; }
   toast(name); wake();
-  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { }); await K.put(A.track.bytes, name); } catch (_) { if (no === songNo) toast("空きが足りず、音源を端末に残せませんでした"); }
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { }); await K.put(cur, A.track.bytes, name); } catch (_) { if (no === songNo) toast("空きが足りず、音源を端末に残せませんでした"); }
 }
 // 前に開いていた曲の音源を戻す
 async function restore() {
   const no = songNo;
-  try { const s = await K.get(); if (s && no === songNo) { await A.load(s.bytes, s.name); wake(); } }
+  try { const s = await K.get(cur); if (s && no === songNo) { await A.load(s.bytes, s.name); wake(); } }
   catch (_) { if (no === songNo) A.track.bytes = null; }
 }
 
@@ -1137,13 +1174,13 @@ function ended(why) {
 async function home() {
   const m = mine; mine = room = null; awake(); $("sheet").hidden = true; closeAsk(); songNo++; A.track.bytes = A.track.buf = A.track.peaks = null; sel.clear();
   ({ undo, redo, course, fname } = m); view = m.view; aim = null; doc = m.doc; use(doc); val.BPMCHANGE = num(c.bpm0); buttons();
-  if (m.song) { const no = songNo; try { if (await A.load(m.song.bytes, m.song.name) && no === songNo) { wake(); await K.put(m.song.bytes, m.song.name); } } catch (_) { } }
+  if (m.song) { const no = songNo; try { if (await A.load(m.song.bytes, m.song.name) && no === songNo) { wake(); await K.put(cur, m.song.bytes, m.song.name); } } catch (_) { } }
 }
 
 /* PC で試すとき用 */
 addEventListener("keydown", e => {
   if (onKey) { const k = { Backspace: "back", Enter: "ok", Escape: "x" }[e.key] || (/^[\d.]$/.test(e.key) ? e.key : ""); if (k) { e.preventDefault(); return onKey(k); } }
-  if (!$("home").hidden || !$("sheet").hidden || !$("ask").hidden && e.target.closest("#ask") || e.ctrlKey && !/^[zy]$/i.test(e.key)) return;
+  if (!$("help").hidden || !$("home").hidden || !$("sheet").hidden || !$("ask").hidden && e.target.closest("#ask") || e.ctrlKey && !/^[zy]$/i.test(e.key)) return;
   const f = { arrowleft: () => go(Math.max(0, (aim ?? view) - 1 / grid)), arrowright: () => go((aim ?? view) + 1 / grid), " ": press,
     z: () => e.ctrlKey && back(undo, redo), y: () => e.ctrlKey && back(redo, undo) }[e.key.toLowerCase()];
   if (f) { e.preventDefault(); f(); }
@@ -1151,13 +1188,14 @@ addEventListener("keydown", e => {
 
 let saved = null; try { auto = localStorage.getItem("neotja-web-auto") !== "0"; saved = JSON.parse(localStorage.getItem("neotja-web")); } catch (_) { }
 setAuto(auto);
-const last0 = !!saved && open(saved.text, saved.course, saved.name || ""); if (last0) restore(); else open(SAMPLE);
+if (saved && saved.id) cur = saved.id; const last0 = !!saved && open(saved.text, saved.course, saved.name || "", true); if (last0) restore(); else { cur = mint(); open(SAMPLE, 0, "", true); raw = true; }
+K.only([cur, ...others().map(x => x.id)]).catch(() => { });
 /* ---- 起動画面。後ろには前回の譜面をもう開いてあるので、続きからはどけるだけ。曲名は出さない(画面を映していることがある) ---- */
-$("home").hidden = false; $("hNext").disabled = !last0; $("hPast").disabled = !pasts().length;
-$("hNext").onclick = () => { $("home").hidden = true; }; $("hNew").onclick = fresh; $("hRoom").onclick = () => enter("new"); $("hPast").onclick = () => enter("past"); $("hHelp").onclick = () => toast("ヘルプは準備中です");
+$("home").hidden = false; $("hNext").disabled = !last0 && !others().length; $("hPast").disabled = !pasts().length;
+$("hNext").onclick = () => { if (others().length) recent(); else $("home").hidden = true; }; $("hNew").onclick = fresh; $("hRoom").onclick = () => enter("new"); $("hPast").onclick = () => enter("past"); $("hHelp").onclick = guide;
 $("hOpen").onchange = e => { files([...e.target.files]); e.target.value = ""; };
 new ResizeObserver(orient).observe(document.body); addEventListener("orientationchange", () => setTimeout(orient, 200)); orient();
 // 試験から中を見るための口
-window.neo = { get room() { return room; }, get s() { return { doc, c, view, aim, ppw: ppw(), grid, playing, undo: undo.length, L, brush, auto, rate, turn, mode, pen, val, chips, song: songBox(), selOn, sel: [...sel], clip: clip && clip.items.length, se: A.loaded(), peaks: A.track.peaks && A.track.peaks.length, track: A.track.bytes && [A.track.name, A.track.bytes.byteLength] }; }, text: () => T.build(doc), open, setGrid, files, draw, pack };
+window.neo = { get room() { return room; }, get s() { return { doc, c, view, aim, ppw: ppw(), grid, playing, undo: undo.length, L, brush, auto, rate, turn, mode, pen, val, chips, song: songBox(), selOn, sel: [...sel], clip: clip && clip.items.length, se: A.loaded(), peaks: A.track.peaks && A.track.peaks.length, track: A.track.bytes && [A.track.name, A.track.bytes.byteLength] }; }, text: () => T.build(doc), open: (t, k, n) => open(t, k, n, true), setGrid, files, draw, pack };
 // 電波が無くても開けるように(https のときだけ使える)
 if ("serviceWorker" in navigator && (location.protocol === "https:" || /[?&]sw\b/.test(location.search))) navigator.serviceWorker.register("sw.js").catch(() => { });

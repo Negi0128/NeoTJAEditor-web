@@ -1,4 +1,4 @@
-// 音源を1曲ぶんだけ端末に残す(IndexedDB)。次の曲を入れると入れ替わる。
+// 音源を端末に残す(IndexedDB)。譜面ごとの印(id)で1つずつ。印が "now" のものは、1曲だけ残していた頃のもの
 let db = null, line = Promise.resolve();
 const open = () => db || (db = new Promise((ok, no) => {
   const r = indexedDB.open("neotja-web", 1);
@@ -11,6 +11,8 @@ const run = (mode, f) => line = line.catch(() => { }).then(async () => {
   const t = (await open()).transaction("song", mode), q = f(t.objectStore("song"));
   return new Promise((ok, no) => { t.oncomplete = () => ok(q.result); t.onabort = t.onerror = () => no(t.error); });
 });
-export const get = () => run("readonly", s => s.get("now"));
-export const del = () => run("readwrite", s => s.delete("now"));
-export const put = (bytes, name) => run("readwrite", s => s.put({ bytes, name }, "now"));
+export const get = id => run("readonly", s => s.get(id));
+export const del = id => run("readwrite", s => s.delete(id));
+export const put = (id, bytes, name) => run("readwrite", s => s.put({ bytes, name }, id));
+// ids に無いものを片づける
+export const only = ids => run("readwrite", s => { const q = s.getAllKeys(); q.onsuccess = () => { for (const k of q.result) if (!ids.includes(k)) s.delete(k); }; return q; });

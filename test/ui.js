@@ -297,3 +297,16 @@ export async function neat() {
   const o = {}; neo.open("TITLE:t\nBPM:120\nCOURSE:Oni\n#START\n1000000000000000,\n#SCROLL 1.50\n10000000,\n#END\n"); $("menu").click(); $("fText").click(); const t = $("wT");
   $("wTidy").click(); o.a = [$("wS").textContent, t.value.split("#START\n")[1]]; $("wTidy").click(); o.b = $("wS").textContent; t.value = "x"; $("wTidy").click(); o.c = $("wS").textContent; $("wX").click(); o.kept = neo.text().includes("1000000000000000,"); return o;
 }
+// 最近の3曲。音源も譜面ごとに戻る。n=1 で作り、読み込み直して n=2
+export async function lately(n) {
+  const o = {}, tja = (t, x = "1,") => new File([`TITLE:${t}\nBPM:120\nCOURSE:Oni\nLEVEL:5\n#START\n${x}\n#END\n`], t + ".tja"), wav = t => { const N = 8000, b = new ArrayBuffer(44 + N * 2), v = new DataView(b), w = (p, s) => [...s].forEach((c, i) => v.setUint8(p + i, c.charCodeAt(0))); w(0, "RIFF"); v.setUint32(4, 36 + N * 2, true); w(8, "WAVEfmt "); [[16, 16, 4], [20, 1, 2], [22, 1, 2], [24, 8000, 4], [28, 16000, 4], [32, 2, 2], [34, 16, 2]].forEach(([p, x, z]) => z === 4 ? v.setUint32(p, x, true) : v.setUint16(p, x, true)); w(36, "data"); v.setUint32(40, N * 2, true); return new File([b], t + ".wav", { type: "audio/wav" }); };
+  const keys = () => new Promise(r => { const q = indexedDB.open("neotja-web", 1); q.onsuccess = () => { const k = q.result.transaction("song").objectStore("song").getAllKeys(); k.onsuccess = () => { q.result.close(); r(k.result.length); }; }; }), seen = () => [...document.querySelectorAll("[data-l]")].map(b => b.querySelector("span").textContent), now = () => [neo.text().match(/TITLE:(.*)/)[1], neo.s.track && neo.s.track[0]], pick = async i => { document.querySelector(`[data-l="${i}"]`).click(); await wait(300); };
+  if (n === 1) {
+    o.first = $("hNext").disabled;
+    for (const t of ["A", "B", "C", "D"]) { await neo.files([tja(t), wav(t)]); await wait(80); if (t === "B") { br("k"); await tap(.5); o.edit = body(); } }
+    o.now = now(); o.keys = await keys(); $("menu").click(); $("fLast").click(); o.list = seen(); await pick(2); o.b = [...now(), body(), $("sheet").hidden]; o.keys2 = await keys(); $("menu").click(); $("fLast").click(); o.list2 = seen(); $("no").click(); await wait(500);
+  } else {
+    o.home = !$("home").hidden; o.now = now(); $("hNext").click(); o.list = seen(); await pick(1); o.d = [...now(), $("home").hidden]; await wait(500); $("menu").click(); $("fLast").click(); o.list2 = seen(); await pick(0); o.same = now(); o.keys = await keys();
+  }
+  return o;
+}

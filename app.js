@@ -8,6 +8,8 @@ import * as F from "./fire.js";
 import * as N from "./tap.js";
 import * as M from "./malody.js";
 import * as S from "./share.js";
+import * as Q from "./tools.js";
+import { chart } from "./image.js";
 import { apply, transform, History } from "./ot.js";
 
 const $ = id => document.getElementById(id);
@@ -52,7 +54,7 @@ function go(w, jump) { coast = false; aim = wOf(snapW(w)); if (jump) view = aim;
 
 /* ---- 編集 ---- */
 function commit(d) { if (room) return room.ot ? share(d) : use(doc); undo.push(doc); if (undo.length > 300) undo.shift(); redo = []; use(d); }
-function use(d) { doc = d; c = T.compile(doc, at(view).bi + 40); keep(); buttons(); wake(); }
+function use(d) { doc = d; if (!room) course = d.pre.filter(l => /^\s*#START\b/i.test(l)).length - 1; c = T.compile(doc, at(view).bi + 40); keep(); buttons(); wake(); }
 let keepT = 0;
 function flush() { if (!keepT) return; clearTimeout(keepT); keepT = 0; try { localStorage.setItem("neotja-web", JSON.stringify({ text: T.build(doc), course, name: fname })); } catch (_) { } }
 function keep() { if (room) return; clearTimeout(keepT); keepT = setTimeout(flush, 400); }
@@ -306,11 +308,15 @@ function draw() {
   }
   drawLocks(X, laneY, laneH);
   drawGrid(X, z, wl, wr, laneY, laneH, .45);
-  drawNotes(X, wl, wr, my, nr, !playing);
+  drawNotes(X, wl, wr, my, nr, !playing); drawBars(X, laneY, laneH);
   drawHere(X, laneY, gogoY + gogoH - laneY); drawBox(X);
   if (ring) { const a = X(ring.w); g.beginPath(); g.arc(a, my, nr * (1.25 + .5 * ring.k), 0, 7); g.lineWidth = 3; g.strokeStyle = "#fff"; g.stroke(); }
   box(nx - 1, topH, 2, gogoY + gogoH - topH, C.now);
   drawEnd();
+}
+function drawBars(X, y, h) {       // 小節の操作が効く所
+  if (!$("pop").dataset.bar) return; const [a, b] = reachBars(); if (c.bars[a].mi < 0) return; const x = X(c.bars[a].w), w = X(c.bars[b].w + c.bars[b].len) - x;
+  box(x, y, w, h, "#ffcd3c22"); g.lineWidth = 2; g.strokeStyle = "#ffcd3c"; g.strokeRect(x + 1, y + 1, w - 2, h - 2);
 }
 function drawBox(X) {
   if (!drag || !drag.box) return; const [a, b, y0, y1] = drag.box, x = X(a), w = X(b) - x;
@@ -524,10 +530,31 @@ const down = (id, f) => $(id).addEventListener("pointerdown", e => { e.preventDe
 down("play", press);
 down("undo", () => back(undo, redo)); down("redo", () => back(redo, undo));
 down("auto", () => setAuto(!auto)); down("sel", () => setSel(!selOn));
-down("eCopy", copy); down("eCut", () => { if (copy()) drop2(); }); down("ePaste", paste); down("eDel", drop2); down("eNone", () => { sel.clear(); buttons(); wake(); });
+down("eCopy", copy); down("eCut", () => { if (copy()) drop2(); }); down("ePaste", paste); down("eDel", drop2);
+down("eNone", () => { if (sel.size) sel.clear(); else for (const z of things()) sel.add(keyOf(z)); buttons(); wake(); });
+down("eFlip", () => { const l = chosen(); if (l.length) commit(Q.flip(doc, l)); }); $("eSpeed").onclick = speed;
+$("eBar").onclick = () => { const p = $("pop"), was = !p.hidden && p.dataset.bar; pop("up", [["dup", "複製"], ["ins", "挿入"], ["del", "削除"]], "", barOp); if (was) p.hidden = true; else { p.hidden = false; p.dataset.bar = 1; } wake(); };
+new MutationObserver(() => { if ($("pop").hidden && $("pop").dataset.bar) { delete $("pop").dataset.bar; wake(); } }).observe($("pop"), { attributes: true, attributeFilter: ["hidden"] });
+// 小節の操作が効く範囲。選んだものがあれば、それがかかる小節ぜんぶ。無ければ赤い線のある小節
+function reachBars() {
+  const l = chosen(), of = w => T.barAtW(c, Math.max(0, w)); if (!l.length) { const b = of((aim ?? view) + 1e-6); return [b, b]; }
+  return [of(l[0].w + 1e-9), l.reduce((m, z) => Math.max(m, of(z.w + 1e-9), z.end ? of(z.end.w - 1e-9) : 0), 0)];
+}
+function barOp(k) {
+  const [x, y] = reachBars(), a = c.bars[x].mi, b = c.bars[y].mi;
+  if (a < 0 || b < 0) return toast("ここはまだ何も書いていない小節です"); if (b - a !== y - x) return toast("分岐をまたぐ小節は、まとめて変えられません");
+  const n = c.written; sel.clear(); commit(k === "dup" ? Q.dupBars(doc, c, a, b) : k === "ins" ? Q.insBar(doc, b) : Q.delBars(doc, c, a, b));
+  if (c.written !== n) { grow(y + 2); go(c.bars[k === "del" ? x : y + 1].w); }        // 足した小節の頭へ。続けて押すと、続けて増える
+}
+function speed() {
+  const l = chosen().filter(z => mode === "note" || z.name === "SCROLL"), q = c; if (!l.length) return;
+  const s = num(Q.speedAt(q, l[0])), tog = { names: ["最後の音符", "範囲の次"], k: 0 };
+  adjust("ハイスピ", `${s}/${s === "1" ? "1.5" : s}`, { meter: true, dec: true, sep: "→", tog, fix: v => { const [a, b] = v.split("/").map(x => real(x, x => x >= 0)); return a !== null && b !== null && a + "/" + b; } },
+    (d, v) => { const [a, b] = v.split("/").map(Number); return Q.speed(d, q, l, a, b, { next: !!tog.k, only: mode === "cmd" }); }, true);
+}
 function buttons() {
   $("undo").disabled = !(room ? hist.undo : undo).length; $("redo").disabled = !(room ? hist.redo : redo).length;
-  const n = sel.size; $("eCopy").disabled = $("eCut").disabled = $("eDel").disabled = $("eNone").disabled = !n; $("ePaste").disabled = !clip || clip.mode !== mode;
+  const n = sel.size; $("eCopy").disabled = $("eCut").disabled = $("eDel").disabled = $("eFlip").disabled = !n; $("eFlip").hidden = mode === "cmd"; $("eSpeed").disabled = !n || mode === "cmd" && !chosen().some(z => z.name === "SCROLL"); $("eNone").textContent = n ? "解除" : "全選択"; $("ePaste").disabled = !clip || clip.mode !== mode;
   [...$("pal").children].forEach((b, i) => b.classList.toggle("on", BRUSH[i] === brush));
   [...$("cmds").children].forEach((b, i) => { const n = CMDS[i][0]; b.classList.toggle("on", n === pen); if (n in val) b.querySelector("small").textContent = n === "BPMCHANGE" ? shown(val[n]) : val[n]; });
 }
@@ -623,7 +650,7 @@ const lift = e => {
 };
 cv.addEventListener("pointerup", lift); cv.addEventListener("pointercancel", lift);
 for (const n of ["gesturestart", "contextmenu", "dblclick"]) document.addEventListener(n, e => e.preventDefault());
-document.addEventListener("touchmove", e => { if (!e.target.closest("#card,#talk")) e.preventDefault(); }, { passive: false });
+document.addEventListener("touchmove", e => { if (!e.target.closest("#card,#talk,#write")) e.preventDefault(); }, { passive: false });
 // 音の口は、指が離れた所でも起こす(iPhone は pointerdown だけだと起きない版がある)
 for (const n of ["touchend", "click"]) document.addEventListener(n, () => A.wake(), { passive: true });
 
@@ -643,7 +670,7 @@ $("card").addEventListener("keydown", e => { if (e.key === "Enter" && !e.isCompo
 /* ---- 札と窓 ---- */
 function pop(side, list, now, f) {
   const el = $("pop"); if (!el.hidden && el.className === side) { el.hidden = true; return; }
-  el.textContent = ""; el.className = side;
+  el.textContent = ""; el.className = side; delete el.dataset.bar;
   for (const [v, s] of list) { const b = document.createElement("button"); b.textContent = s; if (v === now) b.className = "on"; b.addEventListener("click", () => { el.hidden = true; f(v); }); el.append(b); }
   el.hidden = false;
 }
@@ -670,7 +697,7 @@ function ask(v, f, o = {}) {
   const vals = o.meter ? String(v).split("/") : [String(v)]; let cur = 0, fresh = true;
   const cell = k => `<button class="val" data-v="${k}"></button>`;
   el.innerHTML = (o.label ? `<b>${o.label}</b>` : "") + (o.sign ? "<button data-s>±</button>" : "") + (o.step ? "<button data-d=\"-1\">−</button>" : "") +
-    (o.text ? `<input type="text" value="${esc(vals[0])}" autocomplete="off">` : vals.map((_, k) => cell(k)).join("<b>/</b>")) + (o.step ? "<button data-d=\"1\">＋</button>" : "") + `<button data-x>やめる</button><button class="pri">OK</button>`;
+    (o.text ? `<input type="text" value="${esc(vals[0])}" autocomplete="off">` : vals.map((_, k) => cell(k)).join(`<b>${o.sep || "/"}</b>`)) + (o.step ? "<button data-d=\"1\">＋</button>" : "") + (o.tog ? `<button class="tog">${o.tog.names[o.tog.k]}</button>` : "") + `<button data-x>やめる</button><button class="pri">OK</button>`;
   el.hidden = false; onCancel = o.cancel || null;
   const box = el.querySelector("input"), cells = [...el.querySelectorAll(".val")], raw = () => box ? box.value.normalize("NFC") : vals.join("/");
   const show = () => cells.forEach((b, k) => { b.textContent = vals[k]; b.classList.toggle("on", k === cur); b.classList.toggle("fresh", k === cur && fresh); });
@@ -685,10 +712,11 @@ function ask(v, f, o = {}) {
     b.onpointerdown = e => { e.preventDefault(); end(); once(); h = setTimeout(more, 400); }; b.onpointerup = b.onpointercancel = b.onpointerleave = end;
   });
   if (o.sign) el.querySelector("[data-s]").onclick = () => { vals[0] = vals[0][0] === "-" ? vals[0].slice(1) : "-" + vals[0]; live(); };
+  if (o.tog) el.querySelector(".tog").onclick = e => { o.tog.k ^= 1; e.target.textContent = o.tog.names[o.tog.k]; live(); };
   el.querySelector("[data-x]").onclick = closeAsk; el.querySelector(".pri").onclick = ok;
   if (box) { box.onkeydown = e => { e.stopPropagation(); if (e.key === "Enter" && !e.isComposing) ok(); }; return box.focus(); }
   cells.forEach((b, k) => { b.onclick = () => { cur = k; fresh = true; show(); }; });
-  const dec = !o.meter && !!o.fix; $("pad").querySelector("[data-n='.']").disabled = !dec;
+  const dec = !!o.dec || !o.meter && !!o.fix; $("pad").querySelector("[data-n='.']").disabled = !dec;
   onKey = k => {
     let x = vals[cur];
     if (k === "ok") return ok(); if (k === "x") return closeAsk();
@@ -709,9 +737,10 @@ const KIND = {
   MEASURE: { meter: true, fix: s => T.meter(s) && s.replace(/\s/g, "") }, LYRIC: { text: true, always: true, fix: s => s.replace(/[\r\n]/g, " ").split("//")[0].trim() } };
 const askValue = (name, v, f, always) => ask(v, f, always ? { ...KIND[name], always } : KIND[name]);
 // ☰ から曲ぜんたいの BPM・拍子・OFFSET。直すたびに譜面へ映し、やめたら戻す
-function adjust(label, v, o, make) {
+function adjust(label, v, o, make, now) {
   const base = doc, set = x => { const d = make(base, x); if (!d || d === doc) return; const s = playing && playing.pos; if (playing) { A.stop(); playing = null; } use(d); if (s) play(s); };
   ask(v, x => { set(x); const d = doc; doc = base; c = T.compile(doc, c.bars.length); if (T.build(d) !== T.build(base)) commit(d); else use(base); }, { ...o, label, live: set, cancel: () => { if (doc !== base) { if (playing) stop(); use(base); } } });
+  if (now) set(v);
 }
 let tt = 0;
 function toast(s) { $("toast").textContent = s; $("toast").classList.add("on"); clearTimeout(tt); tt = setTimeout(() => $("toast").classList.remove("on"), 2600); }
@@ -737,15 +766,18 @@ $("menu").onclick = () => {
   const row = (name, html) => `<section><h3>${name}</h3><div>${html}</div></section>`, b = (id, name) => `<button class="b" id="${id}">${name}</button>`;
   sheet(`<h2>${esc(c.title || "無題")}</h2>`
     + (room ? "" : row("ファイル", `<label class="b">開く<input type="file" id="fOpen" multiple></label>` + b("fNew", "新しい譜面を作成")))
-    + row("書き出し", b("fZip", "zip") + b("fTwo", "tja と ogg"))
-    + (list.length > 1 ? row("コース", list.map((x, i) => `<button class="b${i === course ? " on" : ""}" data-k="${i}">${esc(x.name)} ★${esc(x.level)}</button>`).join("")) : "")
+    + (room ? "" : row("TJA", b("fText", "直接編集") + b("fTidy", "校正")))
+    + row("書き出し", b("fZip", "zip") + b("fTwo", "tja と ogg") + b("fImg", "譜面画像"))
+    + (list.length > 1 || !room ? row("コース", list.map((x, i) => `<button class="b${i === course ? " on" : ""}" data-k="${i}">${esc(x.name)} ★${esc(x.level)}</button>`).join("") + (room || !spare(list).length ? "" : b("fAdd", "追加"))) : "")
     + (room ? "" : row("ヘッダ", b("fInfo", "曲の情報") + b("fBpm", "BPM") + b("fMeter", "拍子") + b("fOff", "OFFSET")) + row("合作", b("fRoom", "ルームに入室")))
     + (canFull() ? row("画面", b("fFull", document.fullscreenElement ? "全画面をやめる" : "全画面")) : ""));
   $("card").classList.add("menu"); if ($("fFull")) $("fFull").onclick = () => { $("sheet").hidden = true; full(); };
   const h = T.heads(doc), shut = f => () => { $("sheet").hidden = true; f(); };
   $("fZip").onclick = () => output(true); $("fTwo").onclick = () => output(false);
   $("card").querySelectorAll("[data-k]").forEach(b => { b.onclick = () => { if (room) seeCourse(+b.dataset.k); else open(text, +b.dataset.k, fname); $("sheet").hidden = true; }; });
+  $("fImg").onclick = picture;
   if (room) return;
+  $("fText").onclick = shut(write); $("fTidy").onclick = shut(tidy); if ($("fAdd")) $("fAdd").onclick = () => another(text, list);
   $("fRoom").onclick = enter;
   $("fBpm").onclick = shut(() => adjust("BPM", num(c.bpm0), KIND.BPMCHANGE, (d, x) => T.setHead(d, "BPM", x)));
   $("fOff").onclick = shut(() => adjust("OFFSET", num(c.offset), { sign: true, step: .01, fix: s => real(s) }, (d, x) => T.setHead(d, "OFFSET", x)));
@@ -764,6 +796,49 @@ $("menu").onclick = () => {
   $("fOpen").onchange = e => files([...e.target.files]);
   $("fNew").onclick = fresh;
 };
+const spare = list => COURSES.filter(([, n]) => !list.some(x => x.name === n));
+/* ---- 難易度の追加 ---- */
+function another(text, list) {
+  const free = spare(list).reverse(), more = { scroll: false, gogo: false, bar: false };       // 難しい方から
+  sheet(`<div class="two"><label class="f"><span>COURSE</span><select id="iC">${free.map(([v, n]) => `<option value="${v}">${n}</option>`).join("")}</select></label>
+    <label class="f"><span>LEVEL</span><select id="iL">${Array.from({ length: 10 }, (_, i) => `<option${i === 0 ? " selected" : ""}>${10 - i}</option>`).join("")}</select></label></div>
+    <label class="f"><span>元のコース</span><select id="iF"><option value="-1">なし</option>${list.map((x, i) => `<option value="${i}">${esc(x.name)}</option>`).join("")}</select></label>
+    <div class="tri" id="iM" hidden><button class="b" data-m="scroll">SCROLL</button><button class="b" data-m="gogo">GOGO</button><button class="b" data-m="bar">BARLINE</button></div>
+    <div class="two"><button class="b" id="no">やめる</button><button class="b pri" id="yes">追加</button></div>`);
+  $("card").classList.add("new"); $("iF").onchange = () => { $("iM").hidden = +$("iF").value < 0; };
+  $("iM").querySelectorAll("[data-m]").forEach(b => { b.onclick = () => { b.classList.toggle("on", more[b.dataset.m] = !more[b.dataset.m]); }; });
+  $("no").onclick = () => { $("sheet").hidden = true; };
+  $("yes").onclick = () => { $("sheet").hidden = true; open(Q.addCourse(text, $("iC").value, $("iL").value, +$("iF").value, more), list.length, fname); };
+}
+/* ---- TJA校正・直接編集 ---- */
+function tidy() {
+  const a = T.build(doc), b = Q.tidy(a); if (b === null) return toast("鳴り方が変わってしまうので、整えませんでした"); if (b === a) return toast("整える所はありませんでした");
+  sel.clear(); commit(T.parse(b, course)); const n = s => s.split("\n").length; toast(`整えました（${n(a)}行 → ${n(b)}行）`);
+}
+function write() {
+  const t = $("wT"), text = T.build(doc), mi = c.bars[at((aim ?? view) + 1e-6).bi].mi, head = T.build({ ...doc, measures: mi < 0 ? doc.measures : doc.measures.slice(0, mi), tail: [], post: [] });
+  t.value = text; $("wS").textContent = ""; $("write").hidden = false; fitWrite(); const p = Math.min(text.length, head.length + 1); t.setSelectionRange(p, p); t.scrollTop = Math.max(0, (head.split("\n").length - 2) * 24); t.scrollLeft = 0;
+}
+const shutWrite = () => { $("wT").blur(); $("write").hidden = true; scrollTo(0, 0); };
+// キーボードに隠れない分だけの高さにする
+function fitWrite() { if ($("write").hidden) return; const s = $("write").style; s.top = (eye ? eye.offsetTop : 0) + "px"; s.height = eye ? eye.height + "px" : "100%"; }
+if (eye) for (const n of ["resize", "scroll"]) eye.addEventListener(n, fitWrite);
+$("wT").addEventListener("keydown", e => e.stopPropagation()); $("wX").onclick = shutWrite;
+$("wOk").onclick = () => {
+  // iPhone のキーボードは -- を1本の長い線に、# を全角に変えることがある
+  const s = $("wT").value.replace(/\r\n?/g, "\n").replace(/^([ \t]*)＃/gm, "$1#").replace(/^(SUBTITLE:)\s*[—–]/gim, "$1--"), l = T.courses(s); if (!l.length) { $("wS").textContent = "#START がありません"; return; }
+  const was = T.courses(T.build(doc))[course], same = l.findIndex(x => was && x.name === was.name), k = l[course] && was && l[course].name === was.name ? course : same >= 0 ? same : Math.min(course, l.length - 1);
+  shutWrite(); if (s !== T.build(doc)) { sel.clear(); commit(T.parse(s, k)); }
+};
+/* ---- 譜面画像 ---- */
+async function picture() {
+  const text = T.build(doc), q = T.courses(text)[course], h = T.heads(doc), name = q.name === "裏" ? "おに(裏)" : q.name;
+  const cv = chart(text.split(/\r?\n/).slice(q.start + 1, q.end), { title: c.title, subtitle: c.subtitle, name, level: h.LEVEL, bpm: c.bpm0, balloons: c.balloons });
+  const blob = await new Promise(r => cv.toBlob(r, "image/png")); cv.width = cv.height = 0; if (!blob) return toast("画像を作れませんでした");
+  const url = URL.createObjectURL(blob), file = new File([blob], `${O.safe(fname || c.title) || "譜面"}_${name}.png`, { type: "image/png" });
+  sheet(`<div><img src="${url}"></div><div class="two"><button class="b" id="no">閉じる</button><button class="b pri" id="yes">保存</button></div>`); $("card").classList.add("pic");
+  $("no").onclick = () => { $("sheet").hidden = true; }; $("yes").onclick = () => hand([file]); $("card").querySelector("img").onload = () => URL.revokeObjectURL(url);
+}
 /* ---- 新しい譜面 ---- */
 const COURSES = [["Easy", "かんたん"], ["Normal", "ふつう"], ["Hard", "むずかしい"], ["Oni", "おに"], ["Edit", "裏"]];
 let job = 0;                        // 最後に選んだファイルの番号。前の変換は途中でやめる

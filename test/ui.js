@@ -253,3 +253,35 @@ export async function off() {
   btn("play"); await wait(80); o.on = at(1.05); btn("auto"); o.cut = at(1.06); o.through = at(2.1); o.balloon = at(4.03); o.roll = at(6.5); btn("auto"); o.again = at(8.05); o.more = at(8.55); btn("play"); o.stopOn = at(0).slice(0, 2);
   btn("auto"); o.stopOff = at(0).slice(0, 2); btn("play"); await wait(80); o.startOff = at(1.55); btn("play"); btn("auto"); return o;
 }
+// 小節・あべこべ・ハイスピ・直接編集・校正・難易度の追加・画像
+export async function tools() {
+  const o = {}, T0 = "TITLE:t\nBPM:120\nOFFSET:0\nCOURSE:Oni\nLEVEL:9\nBALLOON:7,12\n#START\n1020,\n7008,\n1111,\n700\n8,\n#END\n", menu = async id => { $("menu").click(); await wait(40); $(id).click(); await wait(60); }, bar = async k => { $("eBar").click(); await wait(30); $("pop").children[k].click(); await wait(60); };
+  tab("note"); await wait(200); neo.open(T0); await wait(200); btn("sel"); o.idle = ["eCopy", "eFlip", "eSpeed", "eBar", "eNone"].map(x => $(x).disabled);
+  $("eBar").click(); o.pop = !$("pop").hidden; $("eBar").click(); o.popShut = $("pop").hidden;
+  await bar(0); o.dup = [full(), neo.s.aim ?? neo.s.view]; btn("undo"); neo.open(T0); await wait(100); btn("sel"); btn("sel"); await tap(1); await bar(0); o.dupBalloon = [full(), bal()]; btn("undo"); o.undo = neo.text() === T0;
+  await tap(1); await bar(2); o.del = [full(), bal()]; btn("undo"); await tap(0); await bar(1); o.ins = full(); btn("undo"); o.undo2 = neo.text() === T0;
+  btn("eNone"); o.all = [neo.s.sel.length, $("eNone").textContent]; btn("eFlip"); o.flip = full(); btn("undo"); btn("eNone");
+  neo.open("TITLE:t\nBPM:120\nCOURSE:Oni\nLEVEL:9\n#START\n1111,\n2020,\n#END\n"); await wait(100); await drag(-.05, .9); o.sel = neo.s.sel.length; $("eSpeed").click(); await wait(40); o.speed = full(); $("ask").querySelector(".tog").click(); o.speedNext = full();
+  $("ask").querySelectorAll(".val")[1].click(); key("3"); o.speed3 = full(); $("ask").querySelector("[data-x]").click(); o.cancel = full(); $("eSpeed").click(); $("ask").querySelector(".pri").click(); await wait(30); o.kept = [full(), neo.s.undo];
+  tab("cmd"); await wait(60); btn("sel"); btn("eNone"); o.cmdSel = [neo.s.sel.length, $("eFlip").hidden]; $("eSpeed").click(); await wait(30); $("ask").querySelectorAll(".val")[1].click(); key("2"); $("ask").querySelector(".pri").click(); await wait(30); o.cmdSpeed = full(); btn("sel"); tab("note");
+  neo.open(T0); await menu("fTidy"); o.tidy = full(); btn("undo"); o.tidyUndo = neo.text() === T0;
+  await menu("fText"); const t = $("wT"); o.text = [t.value === T0, t.selectionStart, $("write").getBoundingClientRect().height]; t.value = t.value.replace("1111,", "11112222\n33334444,"); $("wOk").onclick(); await wait(30); o.edited = [full(), $("write").hidden]; btn("undo"); o.textUndo = neo.text() === T0;
+  await menu("fText"); t.value = "TITLE:x"; $("wOk").onclick(); o.noStart = [$("wS").textContent, $("write").hidden]; $("wX").onclick(); o.textKept = neo.text() === T0;
+  $("menu").click(); await wait(30); $("fAdd").click(); await wait(30); o.addList = [...$("iC").options].map(x => x.value); $("iF").value = "0"; $("iF").onchange(); $("yes").click(); await wait(60); o.add = [neo.text().slice(T0.length - 1), full()]; await tap(0); o.addWrite = neo.text().split("COURSE:Edit")[1];
+  const n = $("menu"); n.click(); await wait(30); o.courses = [...document.querySelectorAll("#card [data-k]")].map(b => b.textContent + b.className); $("sheet").hidden = true;
+  $("menu").click(); await wait(30); await $("fImg").onclick(); await wait(150); const i = $("card").querySelector("img"); o.img = [i.naturalWidth, i.naturalHeight]; $("no").click();
+  return o;
+}
+// 合作の部屋での、小節・あべこべ・ハイスピ
+export async function roomTools(url = "ws://127.0.0.1:7499") {
+  const o = {}, till = async (f, t = 6000) => { for (const e = Date.now() + t; Date.now() < e;) { if (f()) return true; await wait(20); } return false; }, L = () => neo.room.ot.text.split("COURSE:Oni")[1].split("#START\n")[1].split("\n"), msg = () => $("toast").textContent;
+  const same = async () => { const n = neo.room.log.length; await wait(120); neo.room.say("!hash"); await till(() => neo.room.log.slice(n).some(x => x[1].startsWith("H "))); const h = neo.room.log.at(-1)[1].split(" ")[1], b = await crypto.subtle.digest("SHA-1", new TextEncoder().encode(neo.room.ot.text)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("").slice(0, h.length) === h && !neo.room.ot.sent; };
+  const bar = async k => { $("eBar").click(); await wait(30); $("pop").children[k].click(); await wait(120); };
+  $("menu").click(); $("fRoom").click(); $("rN").value = "はな"; $("rC").value = "neotja1:" + url; $("yes").click(); await till(() => neo.room && neo.room.people.length > 1); neo.room.say("!begin"); o.start = await till(() => neo.room.state === "on" && neo.s.peaks);
+  $("menu").click(); await wait(40); o.menu = [...document.querySelectorAll("#card h3")].map(x => x.textContent); $("sheet").hidden = true;
+  const t0 = neo.room.ot.text; tab("note"); await tap(0); btn("undo"); await wait(60); o.back = neo.room.ot.text === t0; btn("sel"); await bar(0); o.noPerm = [msg(), neo.room.ot.text === t0];
+  neo.room.say("!allow"); await wait(300); await bar(0); o.dup = [L().length, await same()]; await bar(1); o.ins = [L().slice(0, 4), await same()]; await bar(2); o.del = [L().length, await same()];
+  btn("undo"); btn("undo"); btn("undo"); await wait(100); o.undo = [neo.room.ot.text === t0, await same()];
+  if (!neo.s.selOn) btn("sel"); await drag(-.05, .9); o.sel = neo.s.sel.length; btn("eFlip"); await wait(80); o.flip = [L()[0], await same()]; $("eSpeed").click(); await wait(40); o.live = neo.room.ot.text.includes("#SCROLL"); $("ask").querySelector(".pri").click(); await wait(100); o.speed = [L().slice(0, 6), await same()];
+  btn("undo"); btn("undo"); await wait(100); o.end = [neo.room.ot.text === t0, await same()]; return o;
+}

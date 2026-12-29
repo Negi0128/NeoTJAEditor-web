@@ -30,7 +30,7 @@
     <div id="pal"></div>
     <div id="cmds" hidden></div>
     <div id="pad" hidden></div>
-    <div id="edit" hidden><button id="eCopy" class="tile">コピー</button><button id="eCut" class="tile">切り取り</button><button id="ePaste" class="tile">貼り付け</button><button id="eDel" class="tile">消す</button><button id="eNone" class="tile">選択を解除</button></div>
+    <div id="edit" hidden><button id="eCopy" class="tile">コピー</button><button id="eCut" class="tile">切り取り</button><button id="ePaste" class="tile">貼り付け</button><button id="eDel" class="tile">消す</button><button id="eFlip" class="tile">あべこべ</button><button id="eSpeed" class="tile">ハイスピ</button><button id="eBar" class="tile">小節</button><button id="eNone" class="tile">全選択</button></div>
     <button id="sel" class="tile side"><svg viewBox="0 0 24 24"><path stroke-dasharray="4 3" d="M4 4h16v16H4z"/></svg></button>
     <button id="grid" class="tile side">1/16</button>
   </div>
@@ -40,6 +40,7 @@
   <div id="talk" hidden><button id="tX" aria-label="閉じる"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button><div id="tList"></div><div id="tLog"></div><div id="tIn"><input id="tText" maxlength="200" autocomplete="off" enterkeyhint="send"><button id="tSend" class="pri">送信</button></div><button id="tOut">退室</button></div>
   <div id="toast"></div>
 </div>
+<div id="write" hidden><div><button id="wX">やめる</button><span id="wS"></span><button id="wOk" class="pri">OK</button></div><textarea id="wT" wrap="off" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"></textarea></div>
 <div id="tilt" hidden><svg viewBox="0 0 24 24"><rect x="2.5" y="8" width="19" height="11" rx="2.2"/><path d="M7 4.8a8 8 0 0 1 10 0M17.4 2v3.2h-3.2"/></svg>横向きにしてください</div>
 <script type="module" src="app.js"></script>
 </body></html>

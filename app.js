@@ -31,7 +31,7 @@ let doc, c;                          // 譜面と、そこから出した時刻
 let view = 0, aim = null;            // 赤い線の所(4/4 の1小節 = 1)と、そこへ寄っていく先
 let grid = 16, rate = 1, zoom = 1, auto = true, brush = "d", playing = null;
 let selOn = false, sel = new Set(), clip = null;   // 選択中か、選んだもの(名前@位置)、写し
-let mode = "note", pen = "SCROLL", val = { SCROLL: "1", BPMCHANGE: "120", MEASURE: "4/4" }, chips = [];
+let mode = "note", pen = "", val = { SCROLL: "1", BPMCHANGE: "120", MEASURE: "4/4" }, chips = [];
 let undo = [], redo = [], L = {};
 const PPW = 544;                     // 1小節の幅。刻みを変えても変えない
 
@@ -48,7 +48,7 @@ function snapW(w, how = Math.round) {
   grow(bi + 1);
   return k >= n ? { bi: bi + 1, a: 0, b: slots(bi + 1) } : { bi, a: Math.max(0, k), b: n };
 }
-function go(w, jump) { aim = wOf(snapW(w)); if (jump) view = aim; wake(); }
+function go(w, jump) { coast = false; aim = wOf(snapW(w)); if (jump) view = aim; wake(); }
 
 /* ---- 編集 ---- */
 function commit(d) { if (room) return room.ot ? share(d) : use(doc); undo.push(doc); if (undo.length > 300) undo.shift(); redo = []; use(d); }
@@ -69,8 +69,8 @@ function endAt(n, w) {
   if (wOf(p) >= lim - 1e-9) p = snapW(lim - step, Math.floor);
   return wOf(p) > n.w + 1e-9 && wOf(p) < lim - 1e-9 ? p : null;
 }
-function nearNote(w) {
-  let n = null, d = 12 / ppw();         // 音符の上を押したら、刻みより音符を優先する
+function nearNote(w, px = 12) {
+  let n = null, d = px / ppw();         // 音符の上を押したら、刻みより音符を優先する
   for (const z of c.notes) { if (z.w > w + d) break; if (Math.abs(z.w - w) < d) { d = Math.abs(z.w - w); n = z; } }
   return n;
 }
@@ -103,10 +103,12 @@ function editCmd(x) {
   const w = x.w, put = v => { const y = T.cmdAt(c, w, x.name); if (!y) return; if (x.name === "MEASURE" && y.i === 0 && y.mi >= 0) setMeter(T.barAtW(c, w + 1e-9), v); else commit(T.changeCmd(doc, y, v)); };
   askValue(x.name, x.value, put);
 }
+// 命令のボタン: 赤い線の所に入れる。値のあるものは、値を決めてから。消しゴムだけは押すたびに入り切り
 function pickPen(name) {
-  if (playing) stop();
-  if (pen === name && name in val) askValue(name, val[name], v => { val[name] = v; buttons(); putPen(aim ?? view); }, true);   // OK で、赤い線の所にも入れる
-  pen = name; buttons();
+  if (playing) stop(); const w = () => aim ?? view;
+  if (name === "del") pen = pen ? "" : "del";
+  else { pen = ""; if (name in val) { const old = T.cmdAt(c, w(), name); askValue(name, old ? old.value : val[name], v => { val[name] = v; buttons(); putCmd(name, w()); }, true); } else putCmd(name, w()); }
+  buttons();
 }
 function tapCmd(x, y) {
   const w = view + (x - L.nx) / ppw(), row = L.rows.find(z => y >= z.y && y < z.y + z.h), S = 14 / ppw();
@@ -122,16 +124,13 @@ function tapCmd(x, y) {
     for (const [at, on] of [[band.w1, 0], [band.w0, 1]]) { const name = row.kind === "GOGO" ? on ? "GOGOSTART" : "GOGOEND" : on ? "BARLINEOFF" : "BARLINEON", z = T.cmdAt(T.compile(d2, c.bars.length), at, name); if (z) d2 = T.eraseCmd(d2, z); }
     return d2 !== doc && commit(d2);
   }
-  if (chip) return editCmd(chip.cmd);
-  if (w >= -.5 / grid) putPen(w);
+  // 札は値を直す。何も無い所は、そこを赤い線へ持ってくるだけ
+  if (chip) { aim = chip.cmd.w; wake(); return editCmd(chip.cmd); }
+  const n = nearNote(w); aim = n ? n.w : wOf(snapW(Math.max(0, w))); wake();
 }
-// 選んでいる命令を w に入れる
-function putPen(w) {
-  if (pen === "MEASURE") {                 // 拍子は小節の頭だけ。線の少し手前なら次の小節
-    let bi = T.barAtW(c, Math.max(0, w)); if ((c.bars[bi].w + c.bars[bi].len - w) * ppw() < 20) bi++;
-    grow(bi + 1); return setMeter(bi, val.MEASURE);
-  }
-  const n = nearNote(w), p = n ? head(n) : snapW(w), pw = n ? n.w : wOf(p), old = T.cmdAt(c, pw, pen);
+function putCmd(pen, w) {
+  if (pen === "MEASURE") { const bi = T.barAtW(c, Math.max(0, w) + 1e-9); grow(bi + 1); return setMeter(bi, val.MEASURE); }   // 拍子は、その小節の頭に入る
+  const n = nearNote(w, .5), p = n ? head(n) : snapW(w), pw = n ? n.w : wOf(p), old = T.cmdAt(c, pw, pen);
   if (pen === "LYRIC") return old ? editCmd(old) : askValue("LYRIC", "", v => addCmd(p, "LYRIC", v));
   if (pen in val) { if (!old || old.value !== val[pen]) addCmd(p, pen, val[pen]); return; }
   if (room) return closed(p, pw, pen, !old);
@@ -490,7 +489,7 @@ function drawSong() {
 }
 
 /* ---- 動かす。何も動いていなければ描かない ---- */
-let raf = 0, lastT = 0, ring = null;
+let raf = 0, lastT = 0, ring = null, coast = false;     // coast: 弾いて流れている途中
 function wake() { if (!raf) { lastT = performance.now(); raf = requestAnimationFrame(tick); } }
 function tick(t) {
   raf = 0; if (!L.W) return;
@@ -504,7 +503,7 @@ function tick(t) {
     const q = T.posAt(c, p.pos); view = p.pos < 0 ? p.pos * c.bars[0].bpm / 240 : c.bars[q.bi].w + q.p * c.bars[q.bi].len;
     if (p.pos > p.end) stop();
   } else if (aim != null) {
-    if (Math.abs(aim - view) * ppw() < .3) { view = aim; aim = null; } else { view += (aim - view) * (1 - Math.exp(-dt * 18)); busy = true; }
+    if (Math.abs(aim - view) * ppw() < (coast ? 1 : .3)) { view = aim; aim = null; } else { view += (aim - view) * (1 - Math.exp(-dt * (coast ? 6 : 18))); busy = true; }
   }
   if (ring && drag && drag.hold) { ring.k = Math.min(1, (t - drag.t0) / HOLD); busy = true; }
   if (drag && drag.moved && (drag.kind === "range" || drag.kind === "move")) {   // 端まで持っていくと先へ進む
@@ -545,7 +544,7 @@ for (const t of BRUSH) {
 for (const [n, a, b] of CMDS) {
   const e = document.createElement("button"); e.className = "tile cmd"; e.dataset.c = n;
   e.innerHTML = n === "del" ? '<svg viewBox="0 0 24 24"><path d="M9 5h11v14H9l-6-7zM12 9l5 6M17 9l-5 6"/></svg>' : b || n in val ? `<span>${a}</span><small>${b || ""}</small>` : `<small>${a}</small>`;
-  e.addEventListener("pointerdown", v => v.preventDefault()); e.addEventListener("click", () => { A.wake(); $("pop").hidden = true; closeAsk(); pickPen(n); });
+  const L = n === "LYRIC"; if (L) e.addEventListener("pointerdown", v => v.preventDefault()); e.addEventListener(L ? "click" : "pointerdown", v => { v.preventDefault(); A.wake(); $("pop").hidden = true; closeAsk(); pickPen(n); });
   $("cmds").append(e);
 }
 
@@ -576,8 +575,9 @@ cv.addEventListener("pointerdown", e => {
     const [a, b] = [...fingers.values()]; letGo(); drag = null; pinch = { d: Math.abs(a.x - b.x) || 1, z: zoom, w: view + ((a.x + b.x) / 2 - L.nx) / ppw() }; aim = null; return;
   }
   if (fingers.size > 1 || y < L.topH) return;
-  const live = !!playing, song = y >= (mode === "play" ? L.keyY : L.songY - 4), lane = y >= L.laneY && y < (mode === "cmd" ? L.songY - 4 : L.gogoY) && mode !== "play", edit = lane && mode === "note" && !asking && !selOn;
-  if (live) stop();
+  const fly = coast && aim != null && Math.abs(aim - view) * ppw() > 6; coast = false; if (fly) aim = wOf(snapW(view));
+  const live = !!playing || fly, song = y >= (mode === "play" ? L.keyY : L.songY - 4), lane = y >= L.laneY && y < (mode === "cmd" ? L.songY - 4 : L.gogoY) && mode !== "play", edit = lane && mode === "note" && !asking && !selOn;
+  if (playing) stop();
   const w = view + (x - L.nx) / ppw(), tail = edit && !live && tailAt(x), bal = edit && !live && !tail && inBalloon(w);
   if (tail && blocked(tail.type)) return;
   drag = { id: e.pointerId, live, lane, asking, kind: song ? "song" : tail ? "tail" : "view", n: tail, base: doc, x, w: view, y, moved: false, v: 0, lx: x, t: e.timeStamp, t0: performance.now() };
@@ -615,7 +615,7 @@ const lift = e => {
   if (d.kind === "song" || d.held) return;
   if (d.kind === "range" || d.kind === "move") { aim = wOf(snapW(view)); if (!d.moved) { if (e.type === "pointerup") toggle(d.hit); } else if (d.kind === "move") { const now = doc; doc = d.base; if (e.type !== "pointerup") { sel = d.keys; use(doc); } else if (now !== doc) commit(now); } return; }
   if (d.kind === "tail" && d.moved) { const now = doc; doc = d.base; if (now !== doc) commit(now); return; }
-  if (d.moved) return go(view + (e.timeStamp - d.t < 60 && Math.abs(d.v) > .4 ? d.v * .22 : 0));   // 弾いたら少し先まで
+  if (d.moved) { const f = e.timeStamp - d.t < 60 && Math.abs(d.v) > .4; go(view + (f ? d.v / 6 : 0)); coast = f; return; }
   if (d.live || e.type !== "pointerup") return;
   if (d.lane) { if (!d.asking) mode === "cmd" ? tapCmd(d.x, d.y) : tapAt(d.x); } else if (d.y < L.laneY && mode !== "play") { const w = view + (d.x - L.nx) / ppw(); if (w >= 0) { aim = c.bars[T.barAtW(c, w)].w; wake(); } }
 };

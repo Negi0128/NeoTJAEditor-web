@@ -587,7 +587,7 @@ function barOp(k) {
 }
 function speed() {
   const l = chosen().filter(z => mode === "note" || z.name === "SCROLL"), q = c; if (!l.length) return;
-  const s = num(Q.speedAt(q, l[0])), tog = { names: ["最後の音符", "範囲の次"], k: 0 };
+  const s = num(Q.speedAt(q, l[0])), tog = { names: ["最後の音符まで", "範囲の次まで"], k: 0 };
   adjust("ハイスピ", `${s}/${s === "1" ? "1.5" : s}`, { meter: true, dec: true, sep: "→", tog, fix: v => { const [a, b] = v.split("/").map(x => real(x, x => x >= 0)); return a !== null && b !== null && a + "/" + b; } },
     (d, v) => { const [a, b] = v.split("/").map(Number); return Q.speed(d, q, l, a, b, { next: !!tog.k, only: mode === "cmd" }); }, true);
 }
@@ -858,7 +858,7 @@ function another(text, list) {
   const free = spare(list).reverse(), more = { scroll: false, gogo: false, bar: false };       // 難しい方から
   sheet(`<div class="two"><label class="f"><span>COURSE</span><select id="iC">${free.map(([v, n]) => `<option value="${v}">${n}</option>`).join("")}</select></label>
     <label class="f"><span>LEVEL</span><select id="iL">${Array.from({ length: 10 }, (_, i) => `<option${i === 0 ? " selected" : ""}>${10 - i}</option>`).join("")}</select></label></div>
-    <label class="f"><span>元のコース</span><select id="iF"><option value="-1">なし</option>${list.map((x, i) => `<option value="${i}">${esc(x.name)}</option>`).join("")}</select></label>
+    <label class="f from"><span>命令を写す元コース</span><select id="iF"><option value="-1">なし</option>${list.map((x, i) => `<option value="${i}">${esc(x.name)}</option>`).join("")}</select></label>
     <div class="tri" id="iM" hidden><button class="b" data-m="scroll">SCROLL</button><button class="b" data-m="gogo">GOGO</button><button class="b" data-m="bar">BARLINE</button></div>
     <div class="two"><button class="b" id="no">やめる</button><button class="b pri" id="yes">追加</button></div>`);
   $("card").classList.add("new"); $("iF").onchange = () => { $("iM").hidden = +$("iF").value < 0; };

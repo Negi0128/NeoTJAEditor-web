@@ -36,11 +36,13 @@
   </div>
   <div id="pop" hidden></div>
   <div id="ask" hidden></div>
+  <div id="home" hidden><div><img src="icon-512.png" alt=""><h1>NeoTJAEditor<b>Mobile</b></h1></div>
+    <div><button id="hNew">新規作成</button><button id="hNext">前回の続きから</button><label>開く<input type="file" id="hOpen" multiple></label><button id="hRoom">ルームに入室</button><button id="hHelp">ヘルプ</button></div></div>
   <div id="sheet" hidden><div id="card"></div></div>
   <div id="talk" hidden><button id="tX" aria-label="閉じる"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button><div id="tList"></div><div id="tLog"></div><div id="tIn"><input id="tText" maxlength="200" autocomplete="off" enterkeyhint="send"><button id="tSend" class="pri">送信</button></div><button id="tOut">退室</button></div>
   <div id="toast"></div>
 </div>
-<div id="write" hidden><div><button id="wX">やめる</button><span id="wS"></span><button id="wOk" class="pri">OK</button></div><textarea id="wT" wrap="off" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"></textarea></div>
+<div id="write" hidden><div><button id="wX">やめる</button><span id="wS"></span><button id="wTidy">校正</button><button id="wOk" class="pri">OK</button></div><textarea id="wT" wrap="off" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"></textarea></div>
 <div id="tilt" hidden><svg viewBox="0 0 24 24"><rect x="2.5" y="8" width="19" height="11" rx="2.2"/><path d="M7 4.8a8 8 0 0 1 10 0M17.4 2v3.2h-3.2"/></svg>横向きにしてください</div>
 <script type="module" src="app.js"></script>
 </body></html>

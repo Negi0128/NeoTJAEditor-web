@@ -59,7 +59,7 @@ export async function cmds() {
   const chip = async n => { neo.draw(); const q = neo.s.chips.find(z => z.cmd.name === n); ev("pointerdown", cv, q.x + 8, q.y + q.h / 2); ev("pointerup", cv, q.x + 8, q.y + q.h / 2); await wait(30); };
   await chip("SCROLL"); o.noSign = !$("ask").querySelector("[data-s]"); await say("0.75"); o.minus = full();
   await chip("SCROLL"); key("<<<<"); $("ask").querySelector(".pri").click(); o.bad = !$("ask").hidden; $("ask").querySelector("[data-x]").click();
-  await at(.5); pen("GOGOSTART"); await at(1.5); pen("GOGOEND"); o.gogo = [full(), neo.s.c.gogos.map(z => [z.w0, z.w1])];
+  await at(.5); pen("GOGO"); await at(1.5); pen("GOGO"); o.gogo = [full(), neo.s.c.gogos.map(z => [z.w0, z.w1])];
   await at(1); pen("LYRIC"); await say(""); await at(0); pen("LYRIC"); await say("きみの声が"); o.lyric = full();
   pen("del"); await tap(1, rowY("GOGO")); o.delBand = full(); await chip("LYRIC"); await chip("SCROLL"); o.del = full(); pen("del");
   await at(.125); pen("MEASURE"); await say("3", "4"); o.measure = [full(), neo.s.c.notes.map(n => n.sec).join()];
@@ -199,7 +199,7 @@ export async function write(url = "ws://127.0.0.1:7499") {
   btn("undo"); await wait(60); o.undo1 = L()[0]; await say("!m3"); btn("undo"); btn("undo"); await wait(60); o.undo = [L()[0], L()[2], await same()]; btn("redo"); btn("redo"); btn("redo"); await wait(60); o.redo = [L()[0], L()[2], await same()]; btn("undo"); btn("undo"); btn("undo");
   await say("!lock"); neo.draw(); o.tint = [...neo.room.locks.values()].map(x => x.who); br("d"); await tap(1 / 16); o.lock = [msg(), L()[0]]; await wait(3100); await tap(1 / 16); o.free = [L()[0], await same()];
   await wait(600); br("d"); await tap(2 + 1 / 16); await say("!ins"); btn("undo"); await wait(60); o.moved = [L().slice(0, 4), await same()];
-  tab("cmd"); await wait(100); await cmd("GOGOSTART", .5); o.gogo = [L().slice(1, 8), neo.s.c.gogos.map(g => [g.w0, g.w1]), await same()]; const g0 = neo.room.ot.text; await cmd("BPMCHANGE", .25); o.perm = [msg(), neo.room.ot.text === g0]; await say("!allow"); await cmd("BPMCHANGE", .25); o.allow = [neo.room.ot.text !== g0, await same()];
+  tab("cmd"); await wait(100); await cmd("GOGO", .5); o.gogo = [L().slice(1, 8), neo.s.c.gogos.map(g => [g.w0, g.w1]), await same()]; const g0 = neo.room.ot.text; await cmd("BPMCHANGE", .25); o.perm = [msg(), neo.room.ot.text === g0]; await say("!allow"); await cmd("BPMCHANGE", .25); o.allow = [neo.room.ot.text !== g0, await same()];
   tab("note"); await wait(80); br("r"); const e = neo.s.c.written; await tap(0); o.roll = [L().join(",").match(/[58]/g).length, await same()];
   // 連打の終わりを動かしている間に、ほかの人が前へ小節を足す
   const c = $("cv"), n = neo.s.c.notes.find(z => z.end), X = w => neo.s.L.nx + (w - neo.s.view) * neo.s.ppw, y = (neo.s.L.laneY + neo.s.L.gogoY) / 2, R = c.getBoundingClientRect(), ev = (t, x) => c.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, pointerId: 77, clientX: R.left + x, clientY: R.top + y }));
@@ -284,4 +284,16 @@ export async function roomTools(url = "ws://127.0.0.1:7499") {
   btn("undo"); btn("undo"); btn("undo"); await wait(100); o.undo = [neo.room.ot.text === t0, await same()];
   if (!neo.s.selOn) btn("sel"); await drag(-.05, .9); o.sel = neo.s.sel.length; btn("eFlip"); await wait(80); o.flip = [L()[0], await same()]; $("eSpeed").click(); await wait(40); o.live = neo.room.ot.text.includes("#SCROLL"); $("ask").querySelector(".pri").click(); await wait(100); o.speed = [L().slice(0, 6), await same()];
   btn("undo"); btn("undo"); await wait(100); o.end = [neo.room.ot.text === t0, await same()]; return o;
+}
+
+// GOGO と BARLINE は1つのボタン。外なら始まり、中なら終わり、そこにあれば消す
+export async function marks() {
+  const o = {}; neo.open("TITLE:t\nBPM:120\nCOURSE:Oni\n#START\n0,\n0,\n0,\n#END\n"); tab("cmd"); await wait(200); const t = () => neo.text().split("#START\n")[1].split("#END")[0].trim().replace(/\n/g, "/");
+  for (const n of ["GOGO", "BARLINE"]) { const l = o[n] = []; for (const w of [.5, 1.5, .5, 1.5, 1.5, 1.5]) { await at(w); pen(n); l.push(t()); } while (neo.s.undo) btn("undo"); }
+  return o;
+}
+// 直接編集の中の校正
+export async function neat() {
+  const o = {}; neo.open("TITLE:t\nBPM:120\nCOURSE:Oni\n#START\n1000000000000000,\n#SCROLL 1.50\n10000000,\n#END\n"); $("menu").click(); $("fText").click(); const t = $("wT");
+  $("wTidy").click(); o.a = [$("wS").textContent, t.value.split("#START\n")[1]]; $("wTidy").click(); o.b = $("wS").textContent; t.value = "x"; $("wTidy").click(); o.c = $("wS").textContent; $("wX").click(); o.kept = neo.text().includes("1000000000000000,"); return o;
 }

@@ -22,8 +22,8 @@ const GRIDS = [4, 8, 12, 16, 20, 24, 32, 40, 48, 64, 96, 192];
 const RATES = [1, .75, .5, .25];
 const BRUSH = ["d", "k", "D", "K", "r", "R", "b", "del"];
 // 命令編集: パレットの札 [命令, 上の字, 下の字]。値のあるものは下に今の値
-const CMDS = [["SCROLL", "SCROLL"], ["BPMCHANGE", "BPM<br>CHANGE"], ["MEASURE", "MEASURE"], ["GOGOSTART", "GOGO", "START"], ["GOGOEND", "GOGO", "END"],
-  ["BARLINEON", "BARLINE", "ON"], ["BARLINEOFF", "BARLINE", "OFF"], ["LYRIC", "LYRIC"], ["del", ""]];
+const CMDS = [["SCROLL", "SCROLL"], ["BPMCHANGE", "BPM<br>CHANGE"], ["MEASURE", "MEASURE"], ["GOGO", "GOGO", "START/END"],
+  ["BARLINE", "BARLINE", "ON/OFF"], ["LYRIC", "LYRIC"], ["del", ""]];
 const ROWS = [["BPM", 27, "BPMCHANGE"], ["拍子", 27, "MEASURE"], ["", 55], ["SCROLL", 28, "SCROLL"], ["GOGO", 26, "GOGO"], ["小節線", 26, "BARLINE"], ["LYRIC", 28, "LYRIC"]];
 const FONT = '"Hiragino Sans","Yu Gothic UI",Meiryo,system-ui,sans-serif';
 
@@ -135,8 +135,12 @@ function putCmd(pen, w) {
   const n = nearNote(w, .5), p = n ? head(n) : snapW(w), pw = n ? n.w : wOf(p), old = T.cmdAt(c, pw, pen);
   if (pen === "LYRIC") return old ? editCmd(old) : askValue("LYRIC", "", v => addCmd(p, "LYRIC", v));
   if (pen in val) { if (!old || old.value !== val[pen]) addCmd(p, pen, val[pen]); return; }
-  if (room) return closed(p, pw, pen, !old);
-  if (old) commit(T.eraseCmd(doc, old)); else addCmd(p, pen);
+  // GOGO と BARLINE は1つのボタンで、その所の今の状態から決める(PC 版の G / S と同じ): 帯の外なら始まり、中なら終わり、そこにもうあれば消す
+  const [ON, OFF] = pen === "GOGO" ? ["GOGOSTART", "GOGOEND"] : ["BARLINEOFF", "BARLINEON"], here = T.cmdAt(c, pw, ON) || T.cmdAt(c, pw, OFF);
+  let on = false; for (const z of c.cmds) if (z.w < pw - 1e-9 && (z.name === ON || z.name === OFF)) on = z.name === ON;
+  const name = here ? here.name : on ? OFF : ON;
+  if (room) return closed(p, pw, name, !here);
+  if (here) commit(T.eraseCmd(doc, here)); else addCmd(p, name);
 }
 function setMode(m) {
   if (m === mode) return; if (selOn) setSel(false); mode = m; closeAsk(); $("pal").hidden = m !== "note"; $("cmds").hidden = m !== "cmd"; $("app").classList.toggle("play", m === "play");
@@ -526,6 +530,17 @@ function tick(t) {
 /* ---- 指 ---- */
 const HOLD = 420;
 document.querySelectorAll("#tabs button").forEach(b => b.addEventListener("pointerdown", e => { e.preventDefault(); if (!b.disabled) setMode(b.dataset.m); }));
+// ブラウザは、指が少しずれたり別の指が触れていたりすると click を出さない。離した所がまだそのボタンの上なら、押したことにする
+const held = new Map(); let forced = null;
+addEventListener("pointerdown", e => { forced = null; const b = e.pointerType === "touch" && e.target.closest("button"); if (b) held.set(e.pointerId, b); }, true);
+addEventListener("pointercancel", e => held.delete(e.pointerId), true);
+addEventListener("pointerup", e => {
+  const b = held.get(e.pointerId); if (!held.delete(e.pointerId)) return; const r = b.getBoundingClientRect(), M = 12;
+  if (e.clientX < r.left - M || e.clientX > r.right + M || e.clientY < r.top - M || e.clientY > r.bottom + M) return;
+  let came = false; const f = x => { if (x.target.closest("button") === b) came = true; }; addEventListener("click", f, true);
+  setTimeout(() => { removeEventListener("click", f, true); if (!came && b.isConnected && !b.disabled && b.getClientRects().length) { b.click(); forced = b; } }, 80);
+}, true);
+addEventListener("click", e => { if (forced && e.isTrusted && e.target.closest("button") === forced) { e.stopPropagation(); e.preventDefault(); } forced = null; }, true);
 const down = (id, f) => $(id).addEventListener("pointerdown", e => { e.preventDefault(); A.wake(); $("pop").hidden = true; f(e); });
 down("play", press);
 down("undo", () => back(undo, redo)); down("redo", () => back(redo, undo));
@@ -599,6 +614,7 @@ function tailAt(x) {
 }
 cv.addEventListener("pointerdown", e => {
   e.preventDefault(); A.wake(); $("pop").hidden = true; const asking = live2(); if (!asking) closeAsk();
+  if (e.isPrimary) { fingers.clear(); pinch = null; }        // 離したことが届かなかった指が残っていると、何も効かなくなる
   const { x, y } = pt(e); try { cv.setPointerCapture(e.pointerId); } catch (_) { } fingers.set(e.pointerId, { x, y });
   if (fingers.size === 2 && drag && drag.kind !== "song" && drag.kind !== "tail" && !(drag.kind === "move" && drag.moved)) {
     const [a, b] = [...fingers.values()]; letGo(); drag = null; pinch = { d: Math.abs(a.x - b.x) || 1, z: zoom, w: view + ((a.x + b.x) / 2 - L.nx) / ppw() }; aim = null; return;
@@ -749,10 +765,12 @@ const store = (k, v) => { try { localStorage.setItem("neotja-web-" + k, v); } ca
 let course = 0, fname = "";         // fname: 開いた譜面のファイル名(拡張子なし)
 function open(text, k = 0, name = "") {
   const d = T.parse(text, k); if (!d) { toast("#START が見つかりません"); return false; }
-  closeAsk(); if (playing) stop(); course = k; fname = name; undo = []; redo = []; sel.clear(); doc = d; c = T.compile(doc, 40); view = 0; aim = null; val.BPMCHANGE = num(c.bpm0); buttons(); keep(); wake(); return true;
+  closeAsk(); if (playing) stop(); course = k; fname = name; undo = []; redo = []; sel.clear(); doc = d; c = T.compile(doc, 40); view = 0; aim = null; val.BPMCHANGE = num(c.bpm0); buttons(); keep(); wake(); $("home").hidden = true; return true;
 }
 const esc = s => s.replace(/[&<>"]/g, x => `&#${x.charCodeAt(0)};`);
-function sheet(html, up) { upright($("sheet"), up); $("card").className = ""; $("card").dataset.hold = ""; $("card").innerHTML = html; $("sheet").hidden = false; }
+function sheet(html, up) { upright($("sheet"), up); $("card").className = ""; $("card").dataset.hold = ""; $("card").innerHTML = html; $("sheet").hidden = false; roll(); }
+// 送る必要の無い窓では、指のずれを「送ろうとした」と取られないようにする
+const roll = () => requestAnimationFrame(() => { const k = $("card"); k.style.touchAction = k.scrollHeight > k.clientHeight + 1 ? "" : "none"; });
 $("sheet").addEventListener("click", e => { if (e.target === $("sheet") && !$("card").dataset.hold) $("sheet").hidden = true; });
 // 全画面。iPhone のブラウザには無いので、出せる端末だけ。ホーム画面から開いているときは要らない
 const canFull = () => !!document.fullscreenEnabled && !matchMedia("(display-mode:standalone)").matches;
@@ -824,9 +842,15 @@ const shutWrite = () => { $("wT").blur(); $("write").hidden = true; scrollTo(0, 
 function fitWrite() { if ($("write").hidden) return; const s = $("write").style; s.top = (eye ? eye.offsetTop : 0) + "px"; s.height = eye ? eye.height + "px" : "100%"; }
 if (eye) for (const n of ["resize", "scroll"]) eye.addEventListener(n, fitWrite);
 $("wT").addEventListener("keydown", e => e.stopPropagation()); $("wX").onclick = shutWrite;
+const typedText = () => $("wT").value.replace(/\r\n?/g, "\n").replace(/^([ \t]*)＃/gm, "$1#").replace(/^(SUBTITLE:)\s*[—–]/gim, "$1--");     // iPhone のキーボードは -- を1本の長い線に、# を全角に変えることがある
+$("wTidy").onclick = () => {
+  const t = $("wT"), a = typedText(); if (!T.courses(a).length) { $("wS").textContent = "#START がありません"; return; }
+  const b = Q.tidy(a), n = s => s.split("\n").length, y = t.scrollTop; $("wS").textContent = b === null ? "鳴り方が変わってしまうので、整えませんでした" : b === a ? "整える所はありませんでした" : `整えました（${n(a)}行 → ${n(b)}行）`;
+  if (b !== null && b !== a) { t.value = b; t.setSelectionRange(0, 0); t.scrollTop = y; }
+};
+$("wT").addEventListener("input", () => { $("wS").textContent = ""; });
 $("wOk").onclick = () => {
-  // iPhone のキーボードは -- を1本の長い線に、# を全角に変えることがある
-  const s = $("wT").value.replace(/\r\n?/g, "\n").replace(/^([ \t]*)＃/gm, "$1#").replace(/^(SUBTITLE:)\s*[—–]/gim, "$1--"), l = T.courses(s); if (!l.length) { $("wS").textContent = "#START がありません"; return; }
+  const s = typedText(), l = T.courses(s); if (!l.length) { $("wS").textContent = "#START がありません"; return; }
   const was = T.courses(T.build(doc))[course], same = l.findIndex(x => was && x.name === was.name), k = l[course] && was && l[course].name === was.name ? course : same >= 0 ? same : Math.min(course, l.length - 1);
   shutWrite(); if (s !== T.build(doc)) { sel.clear(); commit(T.parse(s, k)); }
 };
@@ -1088,7 +1112,7 @@ function follow(first) {
   late = false; behind = [];
   if (first) {
     mine = { doc, course, fname, undo, redo, view, song: A.track.bytes && { bytes: A.track.bytes, name: A.track.name } }; songNo++; A.track.bytes = A.track.buf = A.track.peaks = null;
-    undo = []; redo = []; sel.clear(); view = 0; aim = null; course = Math.max(0, T.courses(room.ot.text).findIndex(x => x.name === kind(room.course))); fname = ""; $("sheet").hidden = true;
+    $("home").hidden = true; undo = []; redo = []; sel.clear(); view = 0; aim = null; course = Math.max(0, T.courses(room.ot.text).findIndex(x => x.name === kind(room.course))); fname = ""; $("sheet").hidden = true;
   }
   let d = T.parse(room.ot.text, course); if (!d && (d = T.parse(room.ot.text, 0))) course = 0; if (!d) return first && toast("#START が見つかりません");
   seen = room.ot.text; nos = S.numbers(seen, course);
@@ -1118,7 +1142,7 @@ async function home() {
 /* PC で試すとき用 */
 addEventListener("keydown", e => {
   if (onKey) { const k = { Backspace: "back", Enter: "ok", Escape: "x" }[e.key] || (/^[\d.]$/.test(e.key) ? e.key : ""); if (k) { e.preventDefault(); return onKey(k); } }
-  if (!$("sheet").hidden || !$("ask").hidden && e.target.closest("#ask") || e.ctrlKey && !/^[zy]$/i.test(e.key)) return;
+  if (!$("home").hidden || !$("sheet").hidden || !$("ask").hidden && e.target.closest("#ask") || e.ctrlKey && !/^[zy]$/i.test(e.key)) return;
   const f = { arrowleft: () => go(Math.max(0, (aim ?? view) - 1 / grid)), arrowright: () => go((aim ?? view) + 1 / grid), " ": press,
     z: () => e.ctrlKey && back(undo, redo), y: () => e.ctrlKey && back(redo, undo) }[e.key.toLowerCase()];
   if (f) { e.preventDefault(); f(); }
@@ -1126,7 +1150,11 @@ addEventListener("keydown", e => {
 
 let saved = null; try { auto = localStorage.getItem("neotja-web-auto") !== "0"; saved = JSON.parse(localStorage.getItem("neotja-web")); } catch (_) { }
 setAuto(auto);
-if (saved && open(saved.text, saved.course, saved.name || "")) restore(); else open(SAMPLE);
+const last0 = !!saved && open(saved.text, saved.course, saved.name || ""); if (last0) restore(); else open(SAMPLE);
+/* ---- 起動画面。後ろには前回の譜面をもう開いてあるので、続きからはどけるだけ。曲名は出さない(画面を映していることがある) ---- */
+$("home").hidden = false; $("hNext").disabled = !last0;
+$("hNext").onclick = () => { $("home").hidden = true; }; $("hNew").onclick = fresh; $("hRoom").onclick = enter; $("hHelp").onclick = () => toast("ヘルプは準備中です");
+$("hOpen").onchange = e => { files([...e.target.files]); e.target.value = ""; };
 new ResizeObserver(orient).observe(document.body); addEventListener("orientationchange", () => setTimeout(orient, 200)); orient();
 // 試験から中を見るための口
 window.neo = { get room() { return room; }, get s() { return { doc, c, view, aim, ppw: ppw(), grid, playing, undo: undo.length, L, brush, auto, rate, turn, mode, pen, val, chips, song: songBox(), selOn, sel: [...sel], clip: clip && clip.items.length, se: A.loaded(), peaks: A.track.peaks && A.track.peaks.length, track: A.track.bytes && [A.track.name, A.track.bytes.byteLength] }; }, text: () => T.build(doc), open, setGrid, files, draw, pack };

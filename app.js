@@ -1052,16 +1052,16 @@ async function restore() {
 /* ---- 合作 ---- */
 // room: 入っている部屋。その間 doc は部屋の譜面で、自分の譜面は mine に取っておき、端末の控えも書き換えない
 let room = null, mine = null;
-const ENDS = { kicked: "ホストによってルームから外されました", full: "ルームは満員です", old: "この招待コードは終わったルームのものです", fail: "ルームに接続できませんでした", lost: "ホストとの接続が切れました", gone: "このルームはもう開いていません" };
+const ENDS = { kicked: "ホストによってルームから外されました", full: "ルームは満員です", old: "この招待リンクは終わったルームのものです", fail: "ルームに接続できませんでした", lost: "ホストとの接続が切れました", gone: "このルームはもう開いていません" };
 const saved2 = (k, v) => { try { if (v !== undefined) localStorage.setItem(k, v); return localStorage.getItem(k) || ""; } catch (_) { return ""; } };
 // 前に入ったルーム(新しい順に4つ)。もう入れないと分かったものは消す
 const pasts = () => { try { const q = JSON.parse(saved2("neotja-web-rooms")); return Array.isArray(q) ? q.filter(x => x && typeof x.url === "string") : []; } catch (_) { return []; } };
 const setPasts = q => saved2("neotja-web-rooms", JSON.stringify(q.slice(0, 4)));
 function remember() { if (!room.url || !room.people.length || room.off) return; const e = { url: room.url, title: room.info.title || "", host: room.people[0] }, q = pasts(); if (q[0] && JSON.stringify(q[0]) === JSON.stringify(e)) return; setPasts([e, ...q.filter(x => x.url !== e.url)]); }
-// only: 起動画面からは、招待コードの欄("new")か過去のルーム("past")の片方だけを出す
-function enter(only) {
+// only: 起動画面からは、招待リンクの欄("new")か過去のルーム("past")の片方だけを出す
+function enter(only, code = "") {
   const old = only === "new" ? [] : pasts(), past = only === "past";
-  sheet(`<h2>${past ? "過去に入室したルーム" : "ルームに入室"}</h2><label class="f"><span>名前</span><input id="rN" value="${esc(saved2("neotja-web-name"))}" autocomplete="off"></label><div class="f code"${past ? " hidden" : ""}><span>招待コード</span><input id="rC" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"><button id="rP">貼り付け</button></div>${old.length ? `<div class="f past"><span>${past ? "ルーム" : "過去のルーム"}</span><div>${old.map((x, i) => `<button class="b" data-r="${i}"><span>${esc(x.title || "無題")}</span><small>${esc(x.host || "")}</small></button>`).join("")}</div></div>` : ""}
+  sheet(`<h2>${past ? "過去に入室したルーム" : "ルームに入室"}</h2><label class="f"><span>名前</span><input id="rN" value="${esc(saved2("neotja-web-name"))}" autocomplete="off"></label><div class="f code"${past ? " hidden" : ""}><span>招待リンク</span><input id="rC" value="${esc(code)}" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"><button id="rP">貼り付け</button></div>${old.length ? `<div class="f past"><span>${past ? "ルーム" : "過去のルーム"}</span><div>${old.map((x, i) => `<button class="b" data-r="${i}"><span>${esc(x.title || "無題")}</span><small>${esc(x.host || "")}</small></button>`).join("")}</div></div>` : ""}
     ${past ? `<button class="b" id="no">やめる</button>` : `<div class="two"><button class="b" id="no">やめる</button><button class="b pri" id="yes">入室</button></div>`}`);
   $("card").classList.add("join"); $("no").onclick = () => { $("sheet").hidden = true; };
   $("rP").onclick = async () => { try { $("rC").value = (await navigator.clipboard.readText()).trim(); } catch (_) { toast("貼り付けできませんでした。欄を長押しして貼ってください"); } };
@@ -1224,4 +1224,11 @@ new ResizeObserver(orient).observe(document.body); addEventListener("orientation
 // 試験から中を見るための口
 window.neo = { get room() { return room; }, get s() { return { doc, c, view, aim, ppw: ppw(), grid, playing, undo: undo.length, L, brush, auto, rate, turn, mode, pen, val, chips, song: songBox(), selOn, sel: [...sel], clip: clip && clip.items.length, se: A.loaded(), peaks: A.track.peaks && A.track.peaks.length, track: A.track.bytes && [A.track.name, A.track.bytes.byteLength] }; }, text: () => T.build(doc), open: (t, k, n) => open(t, k, n, true), setGrid, files, draw, pack };
 // 電波が無くても開けるように(https のときだけ使える)
+// 招待リンクから開かれた(#room=部屋の名前/鍵)。入室の窓を出すところまで
+function invited() {
+  const m = /^#room=([a-z0-9][a-z0-9-]*(?:\/[0-9a-f]{12})?)$/i.exec(location.hash); if (!location.hash.startsWith("#room=")) return;
+  history.replaceState(null, "", location.pathname + location.search); if (!m) return toast("招待リンクが正しくありません");
+  if (room) return toast("いまのルームを退室してから、もう一度開いてください"); enter("new", "https://negi0128.github.io/NeoTJAEditor/room/#" + m[1].toLowerCase());
+}
+addEventListener("hashchange", invited); invited();
 if ("serviceWorker" in navigator && (location.protocol === "https:" || /[?&]sw\b/.test(location.search))) navigator.serviceWorker.register("sw.js").catch(() => { });

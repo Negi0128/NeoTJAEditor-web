@@ -5,11 +5,14 @@ const BIG = 3e8, wait = t => new Promise(r => setTimeout(r, t));
 // 名前は幅で切る(全角5文字・半角8文字)。相手の名札に出るので PC 版と同じ
 export function clip(s) { let w = 0, o = ""; for (const c of s.trim()) { w += c.codePointAt(0) < 128 ? 1 : 1.6; if (w > 8.000001) break; o += c; } return o; }
 // 招待コード → { url, name(トンネルの名前) }。使えなければ { bad }
+// 招待リンク(公開ページの #部屋の名前/鍵)は、トンネルの住所に直してから読む
+const PAGE = /https:\/\/negi0128\.github\.io\/NeoTJAEditor\/room\/#([a-z0-9][a-z0-9-]*)((?:\/[0-9a-f]{12})?)(?![\/-]?[0-9a-z])/i;
 export function address(code, secure) {
+  code = code.replace(PAGE, "neotja1:https://$1.trycloudflare.com$2");
   let s = (code.match(/(?:neotja1:)?(?:https?|wss?):\/\/[^\s"'<>]+/i) || code.match(/neotja1:[^\s"'<>]+/i) || [""])[0].replace(/^neotja1:/i, "").replace(/\/+$/, "");
-  if (!s) return { bad: "招待コードが正しくありません" };
+  if (!s || /github\.io\/NeoTJAEditor\/room/i.test(s)) return { bad: "招待リンクが正しくありません" };
   s = /^https:/i.test(s) ? "wss:" + s.slice(6) : /^http:/i.test(s) ? "ws:" + s.slice(5) : /^wss?:/i.test(s) ? s : "ws://" + s;
-  let u; try { u = new URL(s); } catch (_) { return { bad: "招待コードが正しくありません" }; }
+  let u; try { u = new URL(s); } catch (_) { return { bad: "招待リンクが正しくありません" }; }
   if (secure && u.protocol === "ws:" && u.hostname !== "localhost" && u.hostname !== "127.0.0.1") return { bad: "同じ家の中用のコードなので、ここからは入れません" };
   return { url: u.href, name: /^[a-z0-9-]+\.trycloudflare\.com$/i.test(u.hostname) ? u.hostname : "" };
 }

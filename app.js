@@ -419,7 +419,7 @@ function drawPlay() {
       N.limp(g, x, my, r); dot(g, x, my, r, "b"); cap(c.caps[i], x); continue;
     }
     const x = at(n), e = n.end.bpm ? at(n.end) : at(n, n.end.sec); if (Math.max(x, e) < x0 - 60 || Math.min(x, e) > W + 60) continue;
-    long(g, x, e, my, size(n), n.type, 0, auto && hit && N.heat(n, s)); cap(c.caps[i], x);
+    long(g, x, e, my, size(n), n.type, 0, auto && hit && N.heat(n, s)); N.rollWord(g, x, e, fy, Math.max(9, 17.5 * ps), FONT, n.type === "R");
   }
   g.restore(); if (air) N.balloon(g, jx, my, ps, air, s);
   // 叩いた瞬間に「良」が判定枠の上へ出て、上へ流れて消える
@@ -1059,9 +1059,9 @@ const pasts = () => { try { const q = JSON.parse(saved2("neotja-web-rooms")); re
 const setPasts = q => saved2("neotja-web-rooms", JSON.stringify(q.slice(0, 4)));
 function remember() { if (!room.url || !room.people.length || room.off) return; const e = { url: room.url, title: room.info.title || "", host: room.people[0] }, q = pasts(); if (q[0] && JSON.stringify(q[0]) === JSON.stringify(e)) return; setPasts([e, ...q.filter(x => x.url !== e.url)]); }
 // only: 起動画面からは、招待リンクの欄("new")か過去のルーム("past")の片方だけを出す
-function enter(only, code = "") {
+function enter(only) {
   const old = only === "new" ? [] : pasts(), past = only === "past";
-  sheet(`<h2>${past ? "過去に入室したルーム" : "ルームに入室"}</h2><label class="f"><span>名前</span><input id="rN" value="${esc(saved2("neotja-web-name"))}" autocomplete="off"></label><div class="f code"${past ? " hidden" : ""}><span>招待リンク</span><input id="rC" value="${esc(code)}" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"><button id="rP">貼り付け</button></div>${old.length ? `<div class="f past"><span>${past ? "ルーム" : "過去のルーム"}</span><div>${old.map((x, i) => `<button class="b" data-r="${i}"><span>${esc(x.title || "無題")}</span><small>${esc(x.host || "")}</small></button>`).join("")}</div></div>` : ""}
+  sheet(`<h2>${past ? "過去に入室したルーム" : "ルームに入室"}</h2><label class="f"><span>名前</span><input id="rN" value="${esc(saved2("neotja-web-name"))}" autocomplete="off"></label><div class="f code"${past ? " hidden" : ""}><span>招待リンク</span><input id="rC" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"><button id="rP">貼り付け</button></div>${old.length ? `<div class="f past"><span>${past ? "ルーム" : "過去のルーム"}</span><div>${old.map((x, i) => `<button class="b" data-r="${i}"><span>${esc(x.title || "無題")}</span><small>${esc(x.host || "")}</small></button>`).join("")}</div></div>` : ""}
     ${past ? `<button class="b" id="no">やめる</button>` : `<div class="two"><button class="b" id="no">やめる</button><button class="b pri" id="yes">入室</button></div>`}`);
   $("card").classList.add("join"); $("no").onclick = () => { $("sheet").hidden = true; };
   $("rP").onclick = async () => { try { $("rC").value = (await navigator.clipboard.readText()).trim(); } catch (_) { toast("貼り付けできませんでした。欄を長押しして貼ってください"); } };
@@ -1218,17 +1218,12 @@ K.only([cur, ...others().map(x => x.id)]).catch(() => { });
 /* ---- 起動画面。後ろには前回の譜面をもう開いてあるので、続きからはどけるだけ。曲名は出さない(画面を映していることがある) ---- */
 function title(boot) { if (playing) stop(); closeAsk(); if (selOn) setSel(false); flush(); $("hNext").disabled = boot === true && untouched() && !others().length; $("hPast").disabled = !pasts().length; $("home").hidden = false; }
 title(true);
-$("hNext").onclick = () => { if (others().length) recent(); else $("home").hidden = true; }; $("hNew").onclick = fresh; $("hRoom").onclick = () => enter("new"); $("hPast").onclick = () => enter("past"); $("hHelp").onclick = guide;
+$("hNext").onclick = () => { if (others().length) recent(); else $("home").hidden = true; }; $("hNew").onclick = fresh; $("hRoom").onclick = () => enter("new"); $("hPast").onclick = () => enter("past"); $("hHelp").onclick = guide; $("hBack").onclick = () => { $("launch").hidden = false; };
+// いちばん最初の画面。Editor か Player かを選ぶ
+$("lEdit").onclick = () => { $("launch").hidden = true; }; $("lPlay").onclick = () => { flush(); location.href = "play/"; };
 $("hOpen").onchange = e => { files([...e.target.files]); e.target.value = ""; };
 new ResizeObserver(orient).observe(document.body); addEventListener("orientationchange", () => setTimeout(orient, 200)); orient();
 // 試験から中を見るための口
 window.neo = { get room() { return room; }, get s() { return { doc, c, view, aim, ppw: ppw(), grid, playing, undo: undo.length, L, brush, auto, rate, turn, mode, pen, val, chips, song: songBox(), selOn, sel: [...sel], clip: clip && clip.items.length, se: A.loaded(), peaks: A.track.peaks && A.track.peaks.length, track: A.track.bytes && [A.track.name, A.track.bytes.byteLength] }; }, text: () => T.build(doc), open: (t, k, n) => open(t, k, n, true), setGrid, files, draw, pack };
 // 電波が無くても開けるように(https のときだけ使える)
-// 招待リンクから開かれた(#room=部屋の名前/鍵)。入室の窓を出すところまで
-function invited() {
-  const m = /^#room=([a-z0-9][a-z0-9-]*(?:\/[0-9a-f]{12})?)$/i.exec(location.hash); if (!location.hash.startsWith("#room=")) return;
-  history.replaceState(null, "", location.pathname + location.search); if (!m) return toast("招待リンクが正しくありません");
-  if (room) return toast("いまのルームを退室してから、もう一度開いてください"); enter("new", "https://negi0128.github.io/NeoTJAEditor/room/#" + m[1].toLowerCase());
-}
-addEventListener("hashchange", invited); invited();
 if ("serviceWorker" in navigator && (location.protocol === "https:" || /[?&]sw\b/.test(location.search))) navigator.serviceWorker.register("sw.js").catch(() => { });

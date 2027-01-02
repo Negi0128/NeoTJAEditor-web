@@ -88,9 +88,12 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.2;stroke
 #home h1{font-size:clamp(26px,4.5vw,42px);font-weight:800;letter-spacing:-.02em;text-align:center;line-height:1.1}#home h1 b{display:block;font-size:.56em;font-weight:600;letter-spacing:.02em;color:#9cc6ff;margin-top:5px}
 #home>div:last-child{display:grid;grid-template-columns:1fr 1fr;gap:10px;max-width:420px}
 #home button,#home label{position:relative;height:min(60px,16.5vh);height:min(60px,16.5dvh);border-radius:15px;background:#ffffff12;border:1px solid #ffffff24;display:grid;place-content:center;justify-items:center;gap:5px;font-size:14.5px;white-space:nowrap;overflow:hidden}
-#home small{font-size:11.5px;font-weight:500;color:#a9b4cf}#home #hNew,#home #hHelp{grid-column:1/-1}#home #hNew{height:min(66px,18vh);height:min(66px,18dvh);font-size:18px}#home #hHelp{height:min(46px,12.5vh);height:min(46px,12.5dvh)}#home #hNew{background:var(--acc);border-color:#8fc0ff;color:#fff}
+#home small{font-size:11.5px;font-weight:500;color:#a9b4cf}#home #hNew{grid-column:1/-1}#home #hNew{height:min(66px,18vh);height:min(66px,18dvh);font-size:18px}#home #hBack,#home #hHelp{height:min(46px,12.5vh);height:min(46px,12.5dvh)}#home #hNew{background:var(--acc);border-color:#8fc0ff;color:#fff}
 #home button:active,#home label:active{filter:brightness(1.3)}#home input{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:40px}
 @media (max-width:600px){.cmd[data-c=GOGO] small{white-space:normal;line-height:1.1}}
+#launch{position:absolute;inset:0;padding:12px max(24px,var(--er)) max(12px,var(--sb)) max(24px,var(--el));display:flex;flex-direction:column;align-items:center;justify-content:center;gap:min(30px,7vh);background:radial-gradient(70% 110% at 18% 30%,#2a5fae66,#0000 70%),radial-gradient(60% 90% at 92% 96%,#4f9cf930,#0000 70%),var(--bg)}
+#launch h1{font-size:clamp(28px,5vw,44px);font-weight:300;line-height:1.1}#launch h1 b{font-weight:800;color:var(--acc)}#launch>div{display:flex;gap:18px;width:min(620px,100%)}
+#launch button{flex:1;height:min(190px,48vh);border-radius:20px;background:#ffffff12;border:1px solid #ffffff24;place-content:center;gap:min(16px,4vh);font-size:24px;font-weight:700}#launch button:active{filter:brightness(1.3)}#launch img{width:min(84px,21vh);margin:auto}
 @media (max-width:700px){#home{gap:16px;grid-template-columns:.8fr 1fr}#home button,#home label{font-size:13px}}
 #card.menu header{display:flex;align-items:center;gap:10px;padding-bottom:4px}#card.menu header h2{flex:1;min-width:0;padding:0}#card.menu header button{height:min(34px,9.4vh);height:min(34px,9.4dvh);padding:0 16px;border-radius:10px;background:var(--panel);font-size:13px}
 /* ヘルプ */

@@ -24,6 +24,13 @@ export function bubble(g, x, y, h, count, font) {
   const w = h * .68, v = h * .46, cy = y - h * .54; g.lineJoin = "round"; g.lineWidth = Math.max(3, h * .07); g.strokeStyle = INK; g.fillStyle = "#fff";
   g.beginPath(); g.ellipse(x, cy, w, v, 0, Math.PI * .68, Math.PI * 2.56); g.lineTo(x - w * .42, y + h * .06); g.closePath(); g.stroke(); g.fill(); num(g, String(count), x, cy + h * .02, h * .62, font, INK);
 }
+// 連打の下の字。PC 版と同じで、「連打」から「ー」を終わりまで伸ばし、「っ!!」で締める。短くて入らなければ「連打」だけ
+export function rollWord(g, x, e, y, h, font, big) {
+  g.font = `800 ${h}px ${font}`; g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round"; g.strokeStyle = "#000"; g.fillStyle = "#fff"; g.lineWidth = 3;
+  const t = big ? "連打(大)" : "連打", put = (t, x) => { g.strokeText(t, x, y); g.fillText(t, x, y); }, a = x + g.measureText(t).width / 2 + h * .12, w = g.measureText("っ!!").width, b = e - w * .1, k = Math.max(1.5, h * .13);
+  if (b - a > h * .4) { g.fillStyle = "#000"; g.fillRect(a - 1.5, y - k / 2 - 1.5, b - a + 3, k + 3); g.fillStyle = "#fff"; g.fillRect(a, y - k / 2, b - a, k); put("っ!!", b + w / 2 + h * .08); }
+  put(t, x);
+}
 // (x, y) は判定枠の中心。結び目がそこに来て、右へふくらむ
 export function balloon(g, x, y, k, n, s) {
   const e = pops(n) ? popAt(n) : n.end.sec, w = Math.max(1.5, 3 * k), knot = () => { g.beginPath(); g.ellipse(x, y, 8 * k, 9 * k, 0, 0, 7); g.lineWidth = w; g.strokeStyle = INK; g.fillStyle = "#e8402c"; g.fill(); g.stroke(); };
